@@ -43,16 +43,19 @@ namespace geode::internal
         SimulationRegions regions;
         /// Names of the well perforation sets given to the exporter
         std::vector< std::string > well_names;
+        /// Names of the heat source point sets given to the exporter
+        std::vector< std::string > heat_source_names;
     };
 
     /*!
      * Checks that a GEOS deck can be written for a problem on a model.
-     * Registered as GEOS_SIMULATOR_KEY, it does not know the exporter wells
-     * and regions: source term wells and the assignment of materials to GEOS
-     * regions merging several Blocks (e.g. StratigraphicUnits) are only
-     * checked with GeosExportData.
+     * Registered as GEOS_SIMULATOR_KEY, it does not know the exporter wells,
+     * heat source points and regions: source term wells, ignored heat source
+     * points and the assignment of materials to GEOS regions merging several
+     * Blocks (e.g. StratigraphicUnits) are only checked with GeosExportData.
      */
-    class GeosSimulationChecker final : public SimulationChecker
+    class opengeode_geosciencesio_model_api GeosSimulationChecker final
+        : public SimulationChecker
     {
     public:
         GeosSimulationChecker(

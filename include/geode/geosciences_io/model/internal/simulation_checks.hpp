@@ -31,6 +31,7 @@
 
 namespace geode
 {
+    struct HeatSource;
     struct SourceTerm;
 } // namespace geode
 
@@ -40,5 +41,12 @@ namespace geode::internal
     /// well_names (the wells with perforations given to the exporter)
     void check_source_term_well( const SourceTerm& source,
         absl::Span< const std::string > well_names,
+        SimulationReport& report );
+
+    /// Adds a warning for each heat source point set given to the exporter
+    /// (names) that the export ignores: points named after no heat source,
+    /// or after a heat source in a Block
+    void check_heat_source_points( absl::Span< const HeatSource > heat_sources,
+        absl::Span< const std::string > names,
         SimulationReport& report );
 } // namespace geode::internal

@@ -1283,7 +1283,9 @@ namespace geode::internal
         const auto report = GeosSimulationChecker{
             *this->problem(), this->model(),
             GeosExportData{ region_definitions_,
-                { this->well_names().begin(), this->well_names().end() } }
+                { this->well_names().begin(), this->well_names().end() },
+                { this->heat_source_names().begin(),
+                    this->heat_source_names().end() } }
         }.check();
         OpenGeodeGeosciencesIOModelException::check_exception(
             report.is_simulable(), nullptr, OpenGeodeException::TYPE::data,

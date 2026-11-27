@@ -26,6 +26,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <geode/geosciences/simulation/core/heat_source.hpp>
 #include <geode/geosciences/simulation/core/source_term.hpp>
 
 namespace geode::internal
@@ -44,5 +45,39 @@ namespace geode::internal
             "the well has no perforations given to the exporter" };
         issue.fix = "add the well perforations to the exporter";
         report.add_issue( std::move( issue ) );
+    }
+
+    void check_heat_source_points( absl::Span< const HeatSource > heat_sources,
+        absl::Span< const std::string > names,
+        SimulationReport& report )
+    {
+        for( const auto& name : names )
+        {
+            const auto* const source = absl::c_find_if(
+                heat_sources, [&name]( const HeatSource& candidate ) {
+                    return candidate.name == name;
+                } );
+            if( source == heat_sources.end() )
+            {
+                SimulationIssue issue{ SIMULATION_ISSUE_SEVERITY::warning,
+                    SIMULATION_CHECK_STAGE::simulator,
+                    absl::StrCat( "Heat source points \"", name, "\"" ),
+                    "no heat source of the problem has this name: the points "
+                    "are ignored" };
+                issue.fix = "add a point heat source with this name";
+                report.add_issue( std::move( issue ) );
+            }
+            else if( source->block )
+            {
+                SimulationIssue issue{ SIMULATION_ISSUE_SEVERITY::warning,
+                    SIMULATION_CHECK_STAGE::simulator,
+                    absl::StrCat( "Heat source \"", name, "\"" ),
+                    "the heat source is in a Block: the points given to the "
+                    "exporter under its name are ignored" };
+                issue.fix = "add a separate point heat source for the points, "
+                            "or remove its Block";
+                report.add_issue( std::move( issue ) );
+            }
+        }
     }
 } // namespace geode::internal

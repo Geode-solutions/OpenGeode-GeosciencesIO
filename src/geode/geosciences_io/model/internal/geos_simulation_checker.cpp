@@ -45,6 +45,7 @@
 
 #include <geode/geosciences/simulation/core/flow_model.hpp>
 #include <geode/geosciences/simulation/core/fluid.hpp>
+#include <geode/geosciences/simulation/core/heat_source.hpp>
 #include <geode/geosciences/simulation/core/initial_condition.hpp>
 #include <geode/geosciences/simulation/core/material.hpp>
 #include <geode/geosciences/simulation/core/physical_problem.hpp>
@@ -101,10 +102,23 @@ namespace
         {
         }
 
-        void check_problem(
-            std::optional< absl::Span< const std::string > > well_names )
+        // Wells and heat source points are only checked with the export
+        // data
+        void check_problem( const geode::internal::GeosExportData* export_data )
         {
+            std::optional< absl::Span< const std::string > > well_names;
+            if( export_data != nullptr )
+            {
+                well_names = export_data->well_names;
+            }
             check_solver_options();
+            check_heat_sources();
+            if( export_data != nullptr )
+            {
+                geode::internal::check_heat_source_points(
+                    problem_.heat_sources(), export_data->heat_source_names,
+                    report_ );
+            }
             if( !has_fluid() )
             {
                 return;
@@ -319,6 +333,16 @@ namespace
             }
         }
 
+        void check_heat_sources()
+        {
+            if( !problem_.heat_sources().empty() )
+            {
+                add_issue( "Heat sources",
+                    "GEOS has no energy source term: heat sources are not "
+                    "supported by the GEOS exporter" );
+            }
+        }
+
         void check_source_terms(
             std::optional< absl::Span< const std::string > > well_names )
         {
@@ -469,13 +493,9 @@ namespace geode::internal
         const auto& problem = this->problem();
         const auto& model = this->model();
         report().set_simulator( "GEOS" );
-        std::optional< absl::Span< const std::string > > well_names;
-        if( export_data_ )
-        {
-            well_names = export_data_->well_names;
-        }
         GeosProblemChecker problem_checker{ problem, report() };
-        problem_checker.check_problem( well_names );
+        problem_checker.check_problem(
+            export_data_ ? &export_data_.value() : nullptr );
         check_blocks();
         check_unique_vertices_in_blocks();
         check_regular_grids( model, report() );
