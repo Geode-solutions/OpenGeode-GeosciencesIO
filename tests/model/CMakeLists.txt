@@ -110,3 +110,13 @@ add_geode_test(
         OpenGeode-Geosciences::explicit
         ${PROJECT_NAME}::model
 )
+add_geode_test(
+    SOURCE "test-las.cpp"
+    DEPENDENCIES
+        OpenGeode::basic
+        OpenGeode::geometry
+        OpenGeode::mesh
+        OpenGeode::model
+        OpenGeode-Geosciences::explicit
+        ${PROJECT_NAME}::model
+)

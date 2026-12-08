@@ -14,3 +14,8 @@ Courtesy of Total S.A.
 ## Drillholes CSV
 
 drillholes_collars*.csv: generated for the tests (no external source).
+
+## LAS wells
+
+sample_2.0.las, sample_2.0_wrapped.las, sample_3.0.las: lasio test examples,
+https://github.com/kinverarity1/lasio (tests/examples), MIT licence.

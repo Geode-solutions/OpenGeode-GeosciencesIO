@@ -44,6 +44,7 @@
 #include <geode/geosciences_io/model/internal/geos_simulation_checker.hpp>
 #include <geode/geosciences_io/model/internal/horizons_stack_skua_input.hpp>
 #include <geode/geosciences_io/model/internal/json_well_input.hpp>
+#include <geode/geosciences_io/model/internal/las_input.hpp>
 #include <geode/geosciences_io/model/internal/lso_input.hpp>
 #include <geode/geosciences_io/model/internal/lso_output.hpp>
 #include <geode/geosciences_io/model/internal/ml_input.hpp>
@@ -103,6 +104,8 @@ namespace
         geode::WellInputFactory::register_creator<
             geode::internal::CSVDrillholesInput >(
             geode::internal::CSVDrillholesInput::extension().data() );
+        geode::WellInputFactory::register_creator< geode::internal::LASInput >(
+            geode::internal::LASInput::extension().data() );
     }
 
     void register_brep_output()

@@ -24,20 +24,92 @@
 #include <geode/geosciences_io/model/internal/well_units.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 #include <absl/container/flat_hash_map.h>
 
+#include <geode/basic/attribute_manager.hpp>
+#include <geode/basic/attribute_utils.hpp>
 #include <geode/basic/uuid.hpp>
 
-#include <geode/mesh/core/edged_curve.hpp>
+#include <geode/geometry/point.hpp>
 
+#include <geode/mesh/core/point_set.hpp>
+
+#include <geode/model/mixin/core/corner.hpp>
 #include <geode/model/mixin/core/line.hpp>
 
 #include <geode/geosciences/explicit/representation/builder/well_builder.hpp>
 #include <geode/geosciences/explicit/representation/core/well.hpp>
 
+namespace
+{
+    const geode::Corner1D& corner_at( const geode::Well& well, double abscissa )
+    {
+        for( const auto& corner : well.corners() )
+        {
+            if( std::fabs( corner.mesh().point( 0 ).value( 0 ) - abscissa )
+                <= geode::GLOBAL_EPSILON )
+            {
+                return corner;
+            }
+        }
+        throw geode::OpenGeodeGeosciencesIOModelException{ nullptr,
+            geode::OpenGeodeException::TYPE::data,
+            "[WellUnits] Cannot find the Corner at abscissa ", abscissa };
+    }
+} // namespace
+
 namespace geode::internal
 {
+    std::shared_ptr< VariableAttribute< double > > create_log_attribute(
+        EdgedCurve3D& curve, std::string_view name )
+    {
+        auto& manager = curve.vertex_attribute_manager();
+        if( const auto ids = manager.attribute_ids_matching_name( name ) )
+        {
+            return manager.find_attribute< VariableAttribute, double >(
+                ids->front() );
+        }
+        constexpr auto NO_VALUE = std::numeric_limits< double >::quiet_NaN();
+        AttributeValues< double > values;
+        values.default_value = NO_VALUE;
+        values.no_value = NO_VALUE;
+        AttributeProperties properties;
+        properties.assignable = true;
+        properties.interpolable = true;
+        properties.transferable = true;
+        const auto attribute_id =
+            manager.create_attribute< VariableAttribute, double >(
+                name, values, properties );
+        return manager.find_attribute< VariableAttribute, double >(
+            attribute_id );
+    }
+
+    void add_horizons( const Well& well,
+        WellBuilder& builder,
+        absl::Span< const std::pair< std::string, double > > markers )
+    {
+        absl::flat_hash_map< std::string, uuid > horizons;
+        for( const auto& [name, abscissa] : markers )
+        {
+            auto horizon_it = horizons.find( name );
+            if( horizon_it == horizons.end() )
+            {
+                const auto& horizon_id = builder.add_horizon();
+                builder.set_horizon_name( well.horizon( horizon_id ), name );
+                horizon_it = horizons.emplace( name, horizon_id ).first;
+            }
+            const auto& horizon = well.horizon( horizon_it->second );
+            const auto& corner = corner_at( well, abscissa );
+            if( !well.is_horizon_item( corner, horizon ) )
+            {
+                builder.add_corner_in_horizon( corner, horizon );
+            }
+        }
+    }
+
     void add_stratigraphic_units( const Well& well,
         WellBuilder& builder,
         absl::Span< const AbscissaInterval > intervals )

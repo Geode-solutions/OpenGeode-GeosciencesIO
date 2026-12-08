@@ -23,10 +23,16 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include <absl/types/span.h>
+
+#include <geode/basic/variable_attribute.hpp>
+
+#include <geode/mesh/core/edged_curve.hpp>
 
 #include <geode/geosciences_io/model/common.hpp>
 
@@ -38,6 +44,24 @@ namespace geode
 
 namespace geode::internal
 {
+    /*!
+     * Returns the double vertex attribute of the curve called name, with NaN
+     * as default value (unknown log value), creating it if needed. The
+     * attribute is interpolated when the Well is built from the curve.
+     */
+    [[nodiscard]] std::shared_ptr< VariableAttribute< double > >
+        opengeode_geosciencesio_model_api create_log_attribute(
+            EdgedCurve3D& curve, std::string_view name );
+
+    /*!
+     * Puts in a Horizon named after each marker the Corner of the Well at the
+     * abscissa of the marker. The Horizon is created at the first marker of
+     * a name. Each abscissa should be the one of a Corner of the Well.
+     */
+    void opengeode_geosciencesio_model_api add_horizons( const Well& well,
+        WellBuilder& builder,
+        absl::Span< const std::pair< std::string, double > > markers );
+
     /*!
      * Interval of a Well, given by the abscissas of its ends along the Well.
      */
