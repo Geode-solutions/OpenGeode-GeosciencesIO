@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -146,10 +147,12 @@ namespace
             auto& manager = mesh.vertex_attribute_manager();
             for( const auto& name : log_names )
             {
+                // A log missing on this Line gets NaN values
+                const auto ids = manager.attribute_ids_matching_name( name );
                 logs.push_back(
-                    manager.find_attribute< geode::VariableAttribute, double >(
-                        manager.attribute_ids_matching_name( name )
-                            ->front() ) );
+                    ids ? manager.find_attribute< geode::VariableAttribute,
+                              double >( ids->front() )
+                        : nullptr );
             }
             for( const auto vertex : geode::Range{ mesh.nb_vertices() } )
             {
@@ -157,7 +160,9 @@ namespace
                     trajectory.point( vertex ), {} };
                 for( const auto& log : logs )
                 {
-                    sample.logs.push_back( log->value( vertex ) );
+                    sample.logs.push_back(
+                        log ? log->value( vertex )
+                            : std::numeric_limits< double >::quiet_NaN() );
                 }
                 samples.push_back( std::move( sample ) );
             }
@@ -357,13 +362,20 @@ namespace geode
             result.push_back(
                 rebuilt ? std::move( rebuilt.value() ) : std::move( well ) );
         }
+        std::vector< std::string > unmatched_names;
         for( const auto& [name, well_tops] : tops )
         {
             if( !found.contains( name ) )
             {
-                Logger::warning( TOPS_LOG_PREFIX, " Skipped ", well_tops.size(),
-                    " tops of the well ", name, ": not in the given Wells" );
+                unmatched_names.push_back( name );
             }
+        }
+        absl::c_sort( unmatched_names );
+        for( const auto& name : unmatched_names )
+        {
+            Logger::warning( TOPS_LOG_PREFIX, " Skipped ",
+                tops.at( name ).size(), " tops of the well ", name,
+                ": not in the given Wells" );
         }
         return result;
     }

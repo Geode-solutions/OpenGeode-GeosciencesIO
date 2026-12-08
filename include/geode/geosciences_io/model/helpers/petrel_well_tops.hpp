@@ -51,9 +51,12 @@ namespace geode
      * holes.
      * A Well with tops is rebuilt from its trajectory to insert the Corners:
      * its name, logs, geographic CRS, Horizons and StratigraphicUnits are kept.
-     * Tops of Wells that are not in the given Wells, without valid measured
-     * depth, shallower than the first abscissa of the Well or deeper than its
-     * last abscissa are skipped with a warning.
+     * The logs are the double attributes of its first Line; a Line without
+     * one of them gets NaN values for it.
+     * Tops of Wells that are not in the given Wells (warned in the order of
+     * the well names), without valid measured depth, shallower than the first
+     * abscissa of the Well or deeper than its last abscissa are skipped with
+     * a warning.
      * @param[in] wells The Wells to complete, consumed.
      * @param[in] filename The Petrel well tops file.
      * @return The Wells in the input order, completed when they have tops.

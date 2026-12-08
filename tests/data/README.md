@@ -25,18 +25,30 @@ between two equal codes are bridged; "Xobs" (not observed) runs are left as
 gaps (dd0001: 71 to 72.5 m); the dd0001 start before 57 m is unlogged in the
 source. The collars are generated (the source has no coordinates and no
 survey; the holes are vertical); DEPTH is the last kept TO.
-Licence (MIT, YEAR: 2018, COPYRIGHT HOLDER: Mark Douglas Lindsay), full text:
-https://github.com/markdlindsay/drilling/blob/master/LICENSE
+Licence (MIT, YEAR: 2018, COPYRIGHT HOLDER: Mark Douglas Lindsay, R package
+"MIT + file LICENSE" convention), full text in LICENSE-drilling.txt.
+
+issue224_collars.csv, issue224_collars_intervals.csv,
+issue224_collars_markers.csv: synthetic, written for the tests from the case
+of Geode-solutions/OpenGeode-Geosciences#223 (no external data).
 
 ## LAS wells
 
 sample_2.0.las, sample_2.0_wrapped.las, sample_3.0.las: lasio test examples,
 https://github.com/kinverarity1/lasio (tests/examples), MIT licence,
-Copyright (c) 2013-2020 Kent Inverarity and contributors, full text:
-https://github.com/kinverarity1/lasio/blob/master/LICENSE
+Copyright (c) 2013-2020 Kent Inverarity and contributors, full text in
+LICENSE-lasio.txt (https://github.com/kinverarity1/lasio/blob/main/LICENSE).
 
 ## Petrel well heads and tops
 
 petrel_well_heads.txt, petrel_well_tops.txt: generated for the tests from the
 documented Petrel ASCII export layouts (no external source).
 petrel_well_tops_geology.txt: same, for the Wells of well_markers.wl and data.json.
+
+## gOcad Well and deviation files
+
+well_markers.wl: generated for the tests following the gOcad Well ASCII format
+(no external source).
+well_repeated_md.wl, well_repeated_md.dev: hand-written for the tests (no
+external source).
+well_overlapping_zones.wl: hand-written for the tests (no external source).

@@ -24,9 +24,13 @@
 #include <geode/tests_config.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <fstream>
 #include <limits>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
@@ -34,26 +38,32 @@
 #include <utility>
 #include <vector>
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <geode/basic/attribute_manager.hpp>
 #include <geode/basic/logger.hpp>
+#include <geode/basic/logger_client.hpp>
+#include <geode/basic/logger_manager.hpp>
 #include <geode/basic/range.hpp>
 #include <geode/basic/variable_attribute.hpp>
 
 #include <geode/geometry/point.hpp>
 
+#include <geode/mesh/builder/edged_curve_builder.hpp>
 #include <geode/mesh/core/coordinate_reference_system.hpp>
 #include <geode/mesh/core/coordinate_reference_system_manager.hpp>
 #include <geode/mesh/core/edged_curve.hpp>
 #include <geode/mesh/core/point_set.hpp>
 
+#include <geode/model/helpers/convert_to_wire.hpp>
 #include <geode/model/mixin/core/corner.hpp>
 #include <geode/model/mixin/core/line.hpp>
 
 #include <geode/geosciences/explicit/geometry/geographic_coordinate_system.hpp>
 #include <geode/geosciences/explicit/mixin/core/horizon.hpp>
 #include <geode/geosciences/explicit/mixin/core/stratigraphic_unit.hpp>
+#include <geode/geosciences/explicit/representation/builder/well_builder.hpp>
 #include <geode/geosciences/explicit/representation/core/well.hpp>
 #include <geode/geosciences/explicit/representation/io/well_input.hpp>
 
@@ -73,6 +83,52 @@ namespace
         geode::OpenGeodeGeosciencesIOModelException::test(
             condition, message... );
     }
+
+    class WarningRecorder : public geode::LoggerClient
+    {
+    public:
+        static void start()
+        {
+            static const auto registered = [] {
+                geode::LoggerManager::register_client(
+                    std::make_unique< WarningRecorder >() );
+                return true;
+            }();
+            geode_unused( registered );
+            std::lock_guard< std::mutex > lock{ mutex() };
+            warnings().clear();
+        }
+
+        static std::vector< std::string > recorded()
+        {
+            std::lock_guard< std::mutex > lock{ mutex() };
+            return warnings();
+        }
+
+        void trace( const std::string& /*message*/ ) override {}
+        void debug( const std::string& /*message*/ ) override {}
+        void info( const std::string& /*message*/ ) override {}
+        void warning( const std::string& message ) override
+        {
+            std::lock_guard< std::mutex > lock{ mutex() };
+            warnings().push_back( message );
+        }
+        void error( const std::string& /*message*/ ) override {}
+        void critical( const std::string& /*message*/ ) override {}
+
+    private:
+        static std::mutex& mutex()
+        {
+            static std::mutex mutex;
+            return mutex;
+        }
+
+        static std::vector< std::string >& warnings()
+        {
+            static std::vector< std::string > warnings;
+            return warnings;
+        }
+    };
 
     geode::Point3D trajectory_point( const geode::Corner1D& corner )
     {
@@ -438,6 +494,136 @@ namespace
             check_crs( line.mesh() );
         }
     }
+
+    std::optional< double > log_value_at(
+        const geode::Well& well, std::string_view name, double abscissa )
+    {
+        for( const auto& line : well.lines() )
+        {
+            const auto& mesh = line.mesh();
+            const auto ids =
+                mesh.vertex_attribute_manager().attribute_ids_matching_name(
+                    name );
+            test( ids.has_value(), "Every Line should have the log ", name );
+            const auto attribute =
+                mesh.vertex_attribute_manager()
+                    .find_attribute< geode::VariableAttribute, double >(
+                        ids->front() );
+            for( const auto vertex : geode::Range{ mesh.nb_vertices() } )
+            {
+                if( std::fabs( mesh.point( vertex ).value( 0 ) - abscissa )
+                    < TOLERANCE )
+                {
+                    return attribute->value( vertex );
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+    // Hand-built vertical Well of abscissas 0, 5, 10, 15 and 20 with a GR
+    // log, split in two Lines at 10; the second Line has no GR log
+    void check_tops_on_line_without_log()
+    {
+        auto curve = geode::EdgedCurve3D::create();
+        auto curve_builder = geode::EdgedCurveBuilder3D::create( *curve );
+        constexpr geode::index_t NB_VERTICES{ 5 };
+        auto& manager = curve->vertex_attribute_manager();
+        geode::AttributeValues< double > values;
+        values.default_value = 0.;
+        const auto gamma_id =
+            manager.create_attribute< geode::VariableAttribute, double >(
+                "GR", values, {} );
+        for( const auto vertex : geode::Range{ NB_VERTICES } )
+        {
+            curve_builder->create_point( geode::Point3D{
+                { 0., 0., -5. * static_cast< double >( vertex ) } } );
+            if( vertex != 0 )
+            {
+                curve_builder->create_edge( vertex - 1, vertex );
+            }
+        }
+        const auto gamma =
+            manager.find_attribute< geode::VariableAttribute, double >(
+                gamma_id );
+        for( const auto vertex : geode::Range{ NB_VERTICES } )
+        {
+            gamma->set_value( vertex, 1. + static_cast< double >( vertex ) );
+        }
+        const std::array< geode::index_t, 1 > corner_vertices{ 2 };
+        geode::Well well{ geode::convert_curve_into_wire(
+            *curve, corner_vertices ) };
+        geode::WellBuilder builder{ well };
+        builder.set_name( "no_log" );
+        const auto& first_line = *well.lines().begin();
+        double missing_abscissa{ 0 };
+        for( const auto& line : well.lines() )
+        {
+            if( line.id() == first_line.id() )
+            {
+                continue;
+            }
+            auto& line_manager = line.mesh().vertex_attribute_manager();
+            line_manager.delete_attribute(
+                line_manager.attribute_ids_matching_name( "GR" )->front() );
+            missing_abscissa = line.mesh().point( 1 ).value( 0 );
+        }
+        const auto present_abscissa = 20. - missing_abscissa;
+
+        const auto tops = std::string{ "no_log_tops.txt" };
+        {
+            std::ofstream file{ tops };
+            file << "BEGIN HEADER\nX\nY\nZ\nMD\nWell\nSurface\n"
+                    "END HEADER\n0.0 0.0 0.0 12.5 no_log \"Top\"\n";
+        }
+        std::vector< geode::Well > wells;
+        wells.push_back( std::move( well ) );
+        wells = geode::apply_petrel_well_tops( std::move( wells ), tops );
+        const auto& rebuilt = wells.front();
+        test( rebuilt.nb_horizons() == 1 && rebuilt.nb_lines() == 3,
+            "The top should split the Well without log on a Line" );
+        const auto missing = log_value_at( rebuilt, "GR", missing_abscissa );
+        test( missing.has_value() && std::isnan( missing.value() ),
+            "The log missing on a Line should get NaN values" );
+        const auto present = log_value_at( rebuilt, "GR", present_abscissa );
+        test(
+            present.has_value()
+                && std::fabs( present.value() - ( 1. + present_abscissa / 5. ) )
+                       < TOLERANCE,
+            "The log of the first Line should be kept" );
+    }
+
+    void check_unmatched_tops_order()
+    {
+        const auto tops = std::string{ "unmatched_tops.txt" };
+        {
+            std::ofstream file{ tops };
+            file << "BEGIN HEADER\nX\nY\nZ\nMD\nWell\nSurface\n"
+                    "END HEADER\n0.0 0.0 0.0 1.0 zeta \"Top\"\n"
+                    "0.0 0.0 0.0 1.0 alpha \"Top\"\n"
+                    "0.0 0.0 0.0 1.0 mu \"Top\"\n"
+                    "0.0 0.0 0.0 2.0 alpha \"Base\"\n";
+        }
+        auto wells = geode::load_well(
+            absl::StrCat( geode::DATA_PATH, "well_markers.wl" ) );
+        WarningRecorder::start();
+        wells = geode::apply_petrel_well_tops( std::move( wells ), tops );
+        std::vector< std::string > unmatched;
+        for( const auto& warning : WarningRecorder::recorded() )
+        {
+            if( absl::StrContains( warning, "not in the given Wells" ) )
+            {
+                unmatched.push_back( warning );
+            }
+        }
+        test( unmatched.size() == 3
+                  && absl::StrContains(
+                      unmatched[0], "Skipped 2 tops of the well alpha" )
+                  && absl::StrContains( unmatched[1], "of the well mu" )
+                  && absl::StrContains( unmatched[2], "of the well zeta" ),
+            "The unmatched tops should be warned in the order of the well "
+            "names" );
+    }
 } // namespace
 
 int main()
@@ -449,6 +635,8 @@ int main()
         check_tops_on_dev();
         check_tops_on_geology();
         check_tops_on_json();
+        check_tops_on_line_without_log();
+        check_unmatched_tops_order();
 
         geode::Logger::info( "TEST SUCCESS" );
         return 0;

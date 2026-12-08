@@ -311,8 +311,8 @@ namespace
         }
 
         /*!
-         * Intervals sorted by depth, clipped to the hole and without the ones
-         * overlapping a previous one.
+         * Intervals sorted by depth, clipped to the hole (with a warning) and
+         * without the ones overlapping a previous one.
          */
         static std::vector< Interval > valid_intervals(
             const Hole& hole, double length )
@@ -326,6 +326,8 @@ namespace
             auto last_end = 0.;
             for( auto& interval : intervals )
             {
+                const auto clipped =
+                    interval.to > length + geode::GLOBAL_EPSILON;
                 interval.to = std::min( interval.to, length );
                 if( interval.to - interval.from <= geode::GLOBAL_EPSILON )
                 {
@@ -343,6 +345,13 @@ namespace
                 }
                 else
                 {
+                    if( clipped )
+                    {
+                        geode::Logger::warning( LOG_PREFIX, " Hole ", hole.name,
+                            ": the interval ", interval.name,
+                            " is clipped at the max depth of the hole (",
+                            length, ")" );
+                    }
                     last_end = interval.to;
                     valid.push_back( std::move( interval ) );
                 }

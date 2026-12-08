@@ -27,15 +27,20 @@
 #include <array>
 #include <cmath>
 #include <fstream>
+#include <memory>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <geode/basic/assert.hpp>
 #include <geode/basic/logger.hpp>
+#include <geode/basic/logger_client.hpp>
+#include <geode/basic/logger_manager.hpp>
 #include <geode/basic/range.hpp>
 #include <geode/basic/types.hpp>
 
@@ -274,6 +279,52 @@ namespace
             { "Clay", "", "Sand" } );
     }
 
+    class WarningRecorder : public geode::LoggerClient
+    {
+    public:
+        static void start()
+        {
+            static const auto registered = [] {
+                geode::LoggerManager::register_client(
+                    std::make_unique< WarningRecorder >() );
+                return true;
+            }();
+            geode_unused( registered );
+            std::lock_guard< std::mutex > lock{ mutex() };
+            warnings().clear();
+        }
+
+        static std::vector< std::string > recorded()
+        {
+            std::lock_guard< std::mutex > lock{ mutex() };
+            return warnings();
+        }
+
+        void trace( const std::string& /*message*/ ) override {}
+        void debug( const std::string& /*message*/ ) override {}
+        void info( const std::string& /*message*/ ) override {}
+        void warning( const std::string& message ) override
+        {
+            std::lock_guard< std::mutex > lock{ mutex() };
+            warnings().push_back( message );
+        }
+        void error( const std::string& /*message*/ ) override {}
+        void critical( const std::string& /*message*/ ) override {}
+
+    private:
+        static std::mutex& mutex()
+        {
+            static std::mutex mutex;
+            return mutex;
+        }
+
+        static std::vector< std::string >& warnings()
+        {
+            static std::vector< std::string > warnings;
+            return warnings;
+        }
+    };
+
     void write_file( std::string_view filename, std::string_view content )
     {
         std::ofstream file{ geode::to_string( filename ) };
@@ -452,6 +503,26 @@ namespace
         check_lines( well3, { { 0., 358. } }, { "D" } );
     }
 
+    void test_interval_clipped()
+    {
+        write_file( "clipped.csv", "HOLEID,X,Y,Z,DEPTH\nK,0,0,0,20\n" );
+        write_file( "clipped_intervals.csv",
+            "HOLEID,FROM,TO,LITHO\nK,0,10,Clay\nK,10,30,Sand\n" );
+        WarningRecorder::start();
+        const auto wells = geode::load_well( "clipped.csv" );
+        Exception::test( wells.size() == 1, "Wrong number of Wells" );
+        check_lines(
+            wells.front(), { { 0., 10. }, { 10., 20. } }, { "Clay", "Sand" } );
+        const auto warnings = WarningRecorder::recorded();
+        Exception::test( absl::c_any_of( warnings,
+                             []( const std::string& warning ) {
+                                 return absl::StrContains( warning,
+                                     "the interval Sand is clipped at the max "
+                                     "depth of the hole (20)" );
+                             } ),
+            "Clipping an interval at the max depth should be warned" );
+    }
+
     void test_markers_skipped()
     {
         write_file( "skipped.csv", "HOLEID,X,Y,Z,TD\nA,0,0,10,20\n" );
@@ -587,6 +658,7 @@ int main()
         test_curved_hole_corner_at_measured_depth();
         test_markers();
         test_markers_skipped();
+        test_interval_clipped();
         test_yamarna();
         test_not_loadable();
 
