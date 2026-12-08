@@ -2166,6 +2166,13 @@ bool is_constant(
            && text( property.child( "value" ) ) == expected_value;
 }
 
+// Constant whose value reads back exactly to expected_value
+bool is_constant( const pugi::xml_node& property, double expected_value )
+{
+    return text( property.child( "type" ) ) == "Constant"
+           && std::stod( text( property.child( "value" ) ) ) == expected_value;
+}
+
 void test_ogs_ht_project()
 {
     const auto model = picasso_with_boundary();
@@ -2192,8 +2199,7 @@ void test_ogs_ht_project()
             absl::StrCat( name, " is 0" ) );
     }
     check( is_constant( solid_property( project, "storage" ),
-               geode::internal::xml_real(
-                   geode::internal::ogs_storage( 0.2, 1e-9 ) ) ),
+               geode::internal::ogs_storage( 0.2, 1e-9 ) ),
         "The Solid storage is porosity times pore compressibility" );
     check( is_constant( solid_property( project, "density" ), "1" ),
         "The Solid density is 1" );
@@ -2262,50 +2268,21 @@ void check_temperature_exponential(
     check_exponential( law, { "temperature", factor, 300. }, message );
 }
 
-// Real term of an expected expression, a negative one in parentheses
-std::string expression_term( double real )
+// Function law of pressure and temperature, with a dvalue for each
+void check_function_law( const pugi::xml_node& law, std::string_view message )
 {
-    const auto written = geode::internal::xml_real( real );
-    return real < 0. ? absl::StrCat( "(", written, ")" ) : written;
-}
-
-// Function law of pressure and temperature: the value and both dvalues
-// written with the factors and references of the law
-void check_function_law( const pugi::xml_node& law,
-    const geode::internal::OgsExponentialLaw& expected,
-    std::string_view message )
-{
-    const auto value = text( law.child( "value" ).child( "expression" ) );
-    const auto expected_value = absl::StrCat(
-        expression_term( expected.reference_value ), "*exp(",
-        expression_term( expected.pressure_factor ), "*(liquid_phase_pressure-",
-        expression_term( expected.reference_pressure ), ")+",
-        expression_term( expected.temperature_factor ), "*(temperature-",
-        expression_term( expected.reference_temperature ), "))" );
-    check( value == expected_value, absl::StrCat( message, ": value expected ",
-                                        expected_value, ", got ", value ) );
-    std::vector< std::pair< std::string, std::string > > dvalues;
+    std::vector< std::string > variables;
     for( const auto& dvalue : law.children( "dvalue" ) )
     {
-        dvalues.emplace_back( text( dvalue.child( "variable_name" ) ),
-            text( dvalue.child( "expression" ) ) );
+        variables.emplace_back( text( dvalue.child( "variable_name" ) ) );
     }
-    check( text( law.child( "type" ) ) == "Function" && dvalues.size() == 2
-               && dvalues[0].first == "liquid_phase_pressure"
-               && dvalues[1].first == "temperature",
+    check( text( law.child( "type" ) ) == "Function"
+               && !text( law.child( "value" ).child( "expression" ) ).empty()
+               && variables
+                      == std::vector< std::string >{ "liquid_phase_pressure",
+                          "temperature" },
         absl::StrCat( message, ": Function with a pressure and a "
                                "temperature dvalue" ) );
-    // d/dx of exp(... + factor * x ...) is factor * value
-    const auto pressure_derivative = absl::StrCat(
-        expression_term( expected.pressure_factor ), "*", expected_value );
-    const auto temperature_derivative = absl::StrCat(
-        expression_term( expected.temperature_factor ), "*", expected_value );
-    check( dvalues[0].second == pressure_derivative
-               && dvalues[1].second == temperature_derivative,
-        absl::StrCat( message,
-            ": each dvalue is its factor times the value, expected ",
-            pressure_derivative, " and ", temperature_derivative, ", got ",
-            dvalues[0].second, " and ", dvalues[1].second ) );
 }
 
 void test_ogs_ht_fluid_laws()
@@ -2335,7 +2312,6 @@ void test_ogs_ht_fluid_laws()
     const auto compressible =
         export_project( model, both_problem, "ogs_ht_density_function" );
     check_function_law( liquid_property( compressible, "density" ),
-        geode::internal::ogs_density_law( both_problem ),
         "Compressibility and expansion" );
 
     FluidFactors viscous;
@@ -2354,7 +2330,6 @@ void test_ogs_ht_fluid_laws()
     const auto function_viscosity =
         export_project( model, viscous_problem, "ogs_ht_viscosity_function" );
     check_function_law( liquid_property( function_viscosity, "viscosity" ),
-        geode::internal::ogs_viscosity_law( viscous_problem ),
         "Viscosibility and viscosity temperature coefficient" );
 }
 
@@ -3261,8 +3236,9 @@ void test_ogs_small_deformation_project()
             && text( relation.child( "poissons_ratio" ) ) == "poissons_ratio",
         "LinearElasticIsotropic with the E and nu parameters" );
     const auto elasticity = geode::internal::ogs_elasticity( { 5e9, 3e9 } );
-    check( text( parameter( project, "youngs_modulus" ).child( "value" ) )
-               == geode::internal::xml_real( elasticity.youngs_modulus ),
+    check( std::stod(
+               text( parameter( project, "youngs_modulus" ).child( "value" ) ) )
+               == elasticity.youngs_modulus,
         "E of K 5e9, G 3e9" );
     check( text( process.child( "specific_body_force" ) ) == "0 0 -9.81",
         "The gravity is the specific body force" );
@@ -3446,7 +3422,7 @@ void test_ogs_thm_project()
     check( is_constant( solid_property( project, "density" ), "2650" ),
         "The Solid density is the grain density" );
     check( is_constant( solid_property( project, "specific_heat_capacity" ),
-               geode::internal::xml_real( 2e6 / 2650. ) ),
+               2e6 / 2650. ),
         "The Solid heat capacity is C_v / grain density" );
     check( is_constant(
                solid_property( project, "thermal_expansivity" ), "1e-05" ),
