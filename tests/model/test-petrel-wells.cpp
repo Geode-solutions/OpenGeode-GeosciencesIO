@@ -27,6 +27,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <absl/strings/str_cat.h>
@@ -204,7 +205,7 @@ namespace
         auto wells = geode::load_well(
             absl::StrCat( geode::DATA_PATH, "petrel_well_heads.txt" ) );
         check_heads( wells );
-        geode::apply_petrel_well_tops( absl::MakeSpan( wells ),
+        wells = geode::apply_petrel_well_tops( std::move( wells ),
             absl::StrCat( geode::DATA_PATH, "petrel_well_tops.txt" ) );
         test( wells.size() == 3, "Applying tops should keep the Wells" );
         check_well_a( find_well( wells, "Well A" ) );
@@ -225,7 +226,7 @@ namespace
                                 .vertex_attribute_manager()
                                 .attribute_ids_matching_name( "MD" );
         test( md_ids.has_value(), "The .dev Well should have an MD log" );
-        geode::apply_petrel_well_tops( absl::MakeSpan( wells ),
+        wells = geode::apply_petrel_well_tops( std::move( wells ),
             absl::StrCat( geode::DATA_PATH, "petrel_well_tops.txt" ) );
         const auto& well = wells.front();
         test( well.name().value_or( "" ) == "TEST" && well.nb_horizons() == 2

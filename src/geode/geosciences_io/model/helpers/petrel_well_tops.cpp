@@ -26,7 +26,6 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
-#include <new>
 #include <optional>
 #include <string>
 #include <typeinfo>
@@ -350,25 +349,25 @@ namespace
 
 namespace geode
 {
-    void apply_petrel_well_tops(
-        absl::Span< Well > wells, std::string_view filename )
+    std::vector< Well > apply_petrel_well_tops(
+        std::vector< Well > wells, std::string_view filename )
     {
         const auto tops = read_tops( filename );
         absl::flat_hash_set< std::string > found;
+        std::vector< Well > result;
+        result.reserve( wells.size() );
         for( auto& well : wells )
         {
             const auto tops_it = tops.find( name_of( well ) );
             if( tops_it == tops.end() )
             {
+                result.push_back( std::move( well ) );
                 continue;
             }
             found.insert( name_of( well ) );
             auto rebuilt = rebuild_well( well, tops_it->second );
-            if( rebuilt )
-            {
-                std::destroy_at( &well );
-                new( &well ) Well( std::move( rebuilt.value() ) );
-            }
+            result.push_back(
+                rebuilt ? std::move( rebuilt.value() ) : std::move( well ) );
         }
         for( const auto& [name, well_tops] : tops )
         {
@@ -378,5 +377,6 @@ namespace geode
                     " tops of the well ", name, ": not in the given Wells" );
             }
         }
+        return result;
     }
 } // namespace geode

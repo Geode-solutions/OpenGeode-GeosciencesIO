@@ -24,8 +24,7 @@
 #pragma once
 
 #include <string_view>
-
-#include <absl/types/span.h>
+#include <vector>
 
 #include <geode/geosciences_io/model/common.hpp>
 
@@ -44,13 +43,15 @@ namespace geode
      * after the Surface (created if needed). The measured depth is located on
      * the Well through its "MD" log when it has one (.dev files), else it is
      * taken as the abscissa (Wells from Petrel well heads, vertical).
-     * The Well is rebuilt from its trajectory to insert the Corners: its
-     * name, logs, Horizons and StratigraphicUnits are kept.
-     * Tops of Wells that are not in the given Wells, without valid measured
-     * depth or deeper than the Well are skipped with a warning.
-     * @param[in,out] wells The Wells to complete.
+     * A Well with tops is rebuilt from its trajectory to insert the Corners:
+     * its name, logs, Horizons and StratigraphicUnits are kept. Tops of Wells
+     * that are not in the given Wells, without valid measured depth or deeper
+     * than the Well are skipped with a warning.
+     * @param[in] wells The Wells to complete, consumed.
      * @param[in] filename The Petrel well tops file.
+     * @return The Wells in the input order, completed when they have tops.
      */
-    void opengeode_geosciencesio_model_api apply_petrel_well_tops(
-        absl::Span< Well > wells, std::string_view filename );
+    [[nodiscard]] std::vector< Well >
+        opengeode_geosciencesio_model_api apply_petrel_well_tops(
+            std::vector< Well > wells, std::string_view filename );
 } // namespace geode
