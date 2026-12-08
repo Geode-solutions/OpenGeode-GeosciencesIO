@@ -300,24 +300,39 @@ namespace
                 return;
             }
             const auto& depths = data.trajectory.measured_depths;
+            std::vector< double > extra_depths;
             for( const auto& log : data.logs )
             {
                 for( const auto& record : log.records )
                 {
                     const auto depth = record.first;
-                    if( !std::isfinite( depth )
-                        || depth < depths.front() - geode::GLOBAL_EPSILON
-                        || depth > depths.back() + geode::GLOBAL_EPSILON
-                        || absl::c_any_of(
-                            samples, [depth]( const auto& sample ) {
-                                return std::fabs( sample.first - depth )
-                                       <= geode::GLOBAL_EPSILON;
-                            } ) )
+                    if( std::isfinite( depth )
+                        && depth >= depths.front() - geode::GLOBAL_EPSILON
+                        && depth <= depths.back() + geode::GLOBAL_EPSILON )
                     {
-                        continue;
+                        extra_depths.push_back( depth );
                     }
-                    samples.emplace_back( depth, interpolate( data, depth ) );
                 }
+            }
+            absl::c_sort( extra_depths );
+            extra_depths.erase(
+                std::unique( extra_depths.begin(), extra_depths.end(),
+                    []( double depth0, double depth1 ) {
+                        return std::fabs( depth1 - depth0 )
+                               <= geode::GLOBAL_EPSILON;
+                    } ),
+                extra_depths.end() );
+            for( const auto depth : extra_depths )
+            {
+                const auto trajectory_it = absl::c_lower_bound(
+                    depths, depth - geode::GLOBAL_EPSILON );
+                if( trajectory_it != depths.end()
+                    && std::fabs( *trajectory_it - depth )
+                           <= geode::GLOBAL_EPSILON )
+                {
+                    continue;
+                }
+                samples.emplace_back( depth, interpolate( data, depth ) );
             }
         }
 

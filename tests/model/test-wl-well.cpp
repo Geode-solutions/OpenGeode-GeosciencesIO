@@ -228,6 +228,14 @@ namespace
         check_near( log_value( lines[1]->mesh(), "GR", 7.5 ), 2.5, "GR" );
         check_near( log_value( corners[3]->mesh(), "GR", 20. ), 4., "GR" );
         check_near( log_value( corners[1]->mesh(), "RHOB", 5. ), 3., "RHOB" );
+        // Corner inserted by the marker at md 25 (abscissa 12.5), halfway
+        // between the samples GR(md 20)=2.8 and GR(md 30)=3.2: GR is
+        // interpolated, RHOB (no neighbouring value) stays NaN.
+        check_near( log_value( corners[2]->mesh(), "GR", 12.5 ), 3., "GR" );
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            std::isnan( log_value( corners[2]->mesh(), "RHOB", 12.5 ) ),
+            "RHOB should stay NaN at the inserted Corner" );
+        check_near( log_value( corners[3]->mesh(), "GR", 20. ), 4., "GR" );
         geode::OpenGeodeGeosciencesIOModelException::test(
             std::isnan( log_value( lines[0]->mesh(), "GR", 5. ) ),
             "Unknown log values should be NaN" );
