@@ -19,14 +19,21 @@ yamarna_collars.csv, yamarna_collars_intervals.csv: lithology (HOLEID, FROM, TO,
 LITH) of holes dd0001 and dd0004 of FiveYamarnaHoles_withID.csv,
 https://github.com/markdlindsay/drilling (data-raw/), MIT licence,
 (c) 2018 M. D. Lindsay. Trimmed to the first 15 observed lithology runs per
-hole (0.5 m depth bins merged, Depth_m taken as the bin centre, "Xobs" not
-observed runs left as gaps). The collars are generated (the source has no
-coordinates and no survey; the holes are vertical).
+hole. Depth_m (a jittered 0.5 m bin centre) is snapped to the 0.5 m bin
+containing it; consecutive bins with the same code are merged and bins missing
+between two equal codes are bridged; "Xobs" (not observed) runs are left as
+gaps (dd0001: 71 to 72.5 m); the dd0001 start before 57 m is unlogged in the
+source. The collars are generated (the source has no coordinates and no
+survey; the holes are vertical); DEPTH is the last kept TO.
+Licence (MIT, YEAR: 2018, COPYRIGHT HOLDER: Mark Douglas Lindsay), full text:
+https://github.com/markdlindsay/drilling/blob/master/LICENSE
 
 ## LAS wells
 
 sample_2.0.las, sample_2.0_wrapped.las, sample_3.0.las: lasio test examples,
-https://github.com/kinverarity1/lasio (tests/examples), MIT licence.
+https://github.com/kinverarity1/lasio (tests/examples), MIT licence,
+Copyright (c) 2013-2020 Kent Inverarity and contributors, full text:
+https://github.com/kinverarity1/lasio/blob/master/LICENSE
 
 ## Petrel well heads and tops
 

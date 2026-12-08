@@ -66,9 +66,12 @@
 // Fixtures yamarna_collars*.csv: lithology of the holes dd0001 and dd0004 of
 // https://github.com/markdlindsay/drilling
 // (data-raw/FiveYamarnaHoles_withID.csv), MIT licence, (c) 2018 M. D. Lindsay.
-// Trimmed to the first 15 observed lithology runs of each hole (0.5 m bins
-// merged, "Xobs" not observed runs left as gaps). The collars are generated
-// (the source has no coordinates and no survey).
+// Trimmed to the first 15 observed lithology runs of each hole. Depth_m (a
+// jittered 0.5 m bin centre) is snapped to the 0.5 m bin containing it; bins
+// missing between two equal codes are bridged; "Xobs" runs are left as gaps
+// (dd0001: 71 to 72.5 m); the dd0001 start before 57 m is unlogged in the
+// source. The collars are generated (no coordinates and no survey in the
+// source); DEPTH is the last kept TO.
 
 namespace
 {
