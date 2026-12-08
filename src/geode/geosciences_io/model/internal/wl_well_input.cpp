@@ -57,6 +57,7 @@
 #include <geode/geosciences/explicit/representation/core/well.hpp>
 
 #include <geode/geosciences_io/mesh/internal/wl_common.hpp>
+#include <geode/geosciences_io/model/internal/well_units.hpp>
 
 namespace
 {
@@ -373,7 +374,13 @@ namespace
                 builder.set_name( data_.trajectory.name.value() );
             }
             add_horizons( well, builder, marker_abscissas );
-            add_units( well, builder, zone_abscissas );
+            std::vector< geode::internal::AbscissaInterval > intervals;
+            for( const auto& [name, bounds] : zone_abscissas )
+            {
+                intervals.push_back( { name, bounds.first, bounds.second } );
+            }
+            geode::internal::add_stratigraphic_units(
+                well, builder, intervals );
             return well;
         }
 
@@ -517,41 +524,6 @@ namespace
                 if( !well.is_horizon_item( corner, horizon ) )
                 {
                     builder.add_corner_in_horizon( corner, horizon );
-                }
-            }
-        }
-
-        static void add_units( const geode::Well& well,
-            geode::WellBuilder& builder,
-            const std::vector<
-                std::pair< std::string, std::pair< double, double > > >& zones )
-        {
-            absl::flat_hash_map< std::string, geode::uuid > units;
-            for( const auto& [name, bounds] : zones )
-            {
-                auto unit_it = units.find( name );
-                if( unit_it == units.end() )
-                {
-                    const auto& unit_id = builder.add_stratigraphic_unit();
-                    builder.set_stratigraphic_unit_name(
-                        well.stratigraphic_unit( unit_id ), name );
-                    unit_it = units.emplace( name, unit_id ).first;
-                }
-                const auto& unit = well.stratigraphic_unit( unit_it->second );
-                for( const auto& line : well.lines() )
-                {
-                    const auto& mesh = line.mesh();
-                    const auto start = mesh.point( 0 ).value( 0 );
-                    const auto end =
-                        mesh.point( mesh.nb_vertices() - 1 ).value( 0 );
-                    if( std::min( start, end )
-                            >= bounds.first - geode::GLOBAL_EPSILON
-                        && std::max( start, end )
-                               <= bounds.second + geode::GLOBAL_EPSILON
-                        && !well.is_stratigraphic_unit_item( line, unit ) )
-                    {
-                        builder.add_line_in_stratigraphic_unit( line, unit );
-                    }
                 }
             }
         }

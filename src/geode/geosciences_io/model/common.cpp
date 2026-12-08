@@ -39,6 +39,7 @@
 #include <geode/geosciences_io/mesh/common.hpp>
 
 #include <geode/geosciences_io/model/internal/brep_fem_output.hpp>
+#include <geode/geosciences_io/model/internal/csv_drillholes_input.hpp>
 #include <geode/geosciences_io/model/internal/curve_well_input.hpp>
 #include <geode/geosciences_io/model/internal/geos_simulation_checker.hpp>
 #include <geode/geosciences_io/model/internal/horizons_stack_skua_input.hpp>
@@ -99,6 +100,9 @@ namespace
         geode::WellInputFactory::register_creator<
             geode::internal::JSONWellInput >(
             geode::internal::JSONWellInput::extension().data() );
+        geode::WellInputFactory::register_creator<
+            geode::internal::CSVDrillholesInput >(
+            geode::internal::CSVDrillholesInput::extension().data() );
     }
 
     void register_brep_output()

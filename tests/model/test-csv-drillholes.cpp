@@ -1,0 +1,314 @@
+/*
+ * Copyright (c) 2019 - 2026 Geode-solutions
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ */
+
+#include <geode/tests_config.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include <absl/strings/str_cat.h>
+
+#include <geode/basic/assert.hpp>
+#include <geode/basic/logger.hpp>
+
+#include <geode/geometry/point.hpp>
+
+#include <geode/mesh/core/coordinate_reference_system.hpp>
+#include <geode/mesh/core/coordinate_reference_system_manager.hpp>
+#include <geode/mesh/core/edged_curve.hpp>
+#include <geode/mesh/core/point_set.hpp>
+
+#include <geode/model/mixin/core/corner.hpp>
+#include <geode/model/mixin/core/line.hpp>
+
+#include <geode/geosciences/explicit/mixin/core/stratigraphic_unit.hpp>
+#include <geode/geosciences/explicit/representation/core/well.hpp>
+#include <geode/geosciences/explicit/representation/io/well_input.hpp>
+
+#include <geode/geosciences_io/model/common.hpp>
+#include <geode/geosciences_io/model/internal/desurvey.hpp>
+
+// Fixtures drillholes_collars*.csv are generated (not from a public source):
+// H_VERT is vertical without survey, H_INCL has a constant dip of -60 and an
+// azimuth of 90 (inclination 30 from the vertical, towards the east), H_GAP
+// is vertical with a gap (10 to 20) between its intervals.
+
+namespace
+{
+    using Exception = geode::OpenGeodeGeosciencesIOModelException;
+    using Station = geode::internal::SurveyStation;
+
+    constexpr auto PI = 3.14159265358979323846;
+
+    void check_point( const geode::Point3D& point,
+        const std::array< double, 3 >& answer,
+        std::string_view what )
+    {
+        Exception::test( point.inexact_equal( geode::Point3D{ answer } ),
+            "Wrong point for ", what, ": ", point.string() );
+    }
+
+    void test_desurvey()
+    {
+        const geode::Point3D collar{ { 10., 20., 100. } };
+        const std::vector< double > depths{ 0., 5., 30. };
+        const auto vertical = geode::internal::desurvey( collar, {}, depths );
+        check_point( vertical[0], { { 10., 20., 100. } }, "vertical 0" );
+        check_point( vertical[1], { { 10., 20., 95. } }, "vertical 5" );
+        check_point( vertical[2], { { 10., 20., 70. } }, "vertical 30" );
+
+        // Constant inclination of 30 degrees towards the east
+        const std::vector< Station > constant{ { 0., 30., 90. },
+            { 100., 30., 90. } };
+        const auto inclined = geode::internal::desurvey(
+            collar, constant, std::vector< double >{ 10., 150. } );
+        check_point( inclined[0], { { 15., 20., 100. - 5. * std::sqrt( 3. ) } },
+            "inclined 10" );
+        check_point( inclined[1],
+            { { 85., 20., 100. - 75. * std::sqrt( 3. ) } }, "inclined 150" );
+
+        // Quarter of circle from the vertical to the horizontal towards the
+        // north, of length 20: radius 40 / pi
+        const std::vector< Station > curved{ { 0., 0., 0. }, { 20., 90., 0. } };
+        const auto radius = 40. / PI;
+        const auto arc = geode::internal::desurvey(
+            collar, curved, std::vector< double >{ 10., 20., 30. } );
+        const auto sqrt_half = std::sqrt( 0.5 );
+        check_point( arc[0],
+            { { 10., 20. + radius * ( 1. - sqrt_half ),
+                100. - radius * sqrt_half } },
+            "arc middle" );
+        check_point(
+            arc[1], { { 10., 20. + radius, 100. - radius } }, "arc end" );
+        check_point(
+            arc[2], { { 10., 30. + radius, 100. - radius } }, "after the arc" );
+    }
+
+    template < typename Mesh >
+    geode::Point3D position( const Mesh& mesh, geode::index_t vertex )
+    {
+        return mesh.coordinate_reference_system_manager3D()
+            .active_coordinate_reference_system()
+            .point( vertex );
+    }
+
+    std::vector< const geode::Line1D* > sorted_lines( const geode::Well& well )
+    {
+        std::vector< const geode::Line1D* > lines;
+        for( const auto& line : well.lines() )
+        {
+            lines.push_back( &line );
+        }
+        std::sort( lines.begin(), lines.end(),
+            []( const auto* line0, const auto* line1 ) {
+                return line0->mesh().point( 0 ).value( 0 )
+                       < line1->mesh().point( 0 ).value( 0 );
+            } );
+        return lines;
+    }
+
+    const geode::StratigraphicUnit1D& unit_named(
+        const geode::Well& well, std::string_view name )
+    {
+        for( const auto& unit : well.stratigraphic_units() )
+        {
+            if( unit.name() == name )
+            {
+                return unit;
+            }
+        }
+        throw Exception{ nullptr, geode::OpenGeodeException::TYPE::data,
+            "No StratigraphicUnit named ", name };
+    }
+
+    const geode::Well& well_named(
+        const std::vector< geode::Well >& wells, std::string_view name )
+    {
+        for( const auto& well : wells )
+        {
+            if( well.name() == name )
+            {
+                return well;
+            }
+        }
+        throw Exception{ nullptr, geode::OpenGeodeException::TYPE::data,
+            "No Well named ", name };
+    }
+
+    /*!
+     * Checks the Lines in the order of abscissa: start and end abscissas,
+     * and the unit of each Line (empty for none).
+     */
+    void check_lines( const geode::Well& well,
+        const std::vector< std::vector< double > >& bounds,
+        const std::vector< std::string >& units )
+    {
+        const auto lines = sorted_lines( well );
+        Exception::test( lines.size() == bounds.size(),
+            "Wrong number of Lines"
+            " in ",
+            well.name().value_or( "" ) );
+        for( const auto line_id : geode::Indices{ lines } )
+        {
+            const auto& mesh = lines[line_id]->mesh();
+            Exception::test(
+                std::fabs( mesh.point( 0 ).value( 0 ) - bounds[line_id][0] )
+                        < geode::GLOBAL_EPSILON
+                    && std::fabs(
+                           mesh.point( mesh.nb_vertices() - 1 ).value( 0 )
+                           - bounds[line_id][1] )
+                           < geode::GLOBAL_EPSILON,
+                "Wrong abscissas of Line ", line_id, " in ",
+                well.name().value_or( "" ) );
+            for( const auto& unit : well.stratigraphic_units() )
+            {
+                Exception::test(
+                    well.is_stratigraphic_unit_item( *lines[line_id], unit )
+                        == ( unit.name() == units[line_id] ),
+                    "Wrong StratigraphicUnit of Line ", line_id, " in ",
+                    well.name().value_or( "" ) );
+            }
+        }
+    }
+
+    void test_collar_survey_intervals()
+    {
+        const auto filename =
+            absl::StrCat( geode::DATA_PATH, "drillholes_collars.csv" );
+        Exception::test( geode::is_well_loadable( filename ).value() == 1,
+            "The collar file should be loadable" );
+        const auto additional = geode::well_additional_files( filename );
+        Exception::test( additional.optional_files.size() == 2
+                             && !additional.has_additional_files(),
+            "The survey and intervals files should be found" );
+        const auto wells = geode::load_well( filename );
+        Exception::test( wells.size() == 3, "Wrong number of Wells" );
+
+        const auto& vertical = well_named( wells, "H_VERT" );
+        Exception::test( vertical.nb_corners() == 4
+                             && vertical.nb_stratigraphic_units() == 2,
+            "Wrong structure of H_VERT" );
+        check_lines( vertical, { { 0., 5. }, { 5., 12. }, { 12., 20. } },
+            { "Clay", "Sand", "Clay" } );
+        const auto vertical_lines = sorted_lines( vertical );
+        check_point( position( vertical_lines.front()->mesh(), 0 ),
+            { { 100., 200., 50. } }, "H_VERT collar" );
+        const auto& vertical_last = vertical_lines.back()->mesh();
+        check_point( position( vertical_last, vertical_last.nb_vertices() - 1 ),
+            { { 100., 200., 30. } }, "H_VERT end" );
+
+        const auto& inclined = well_named( wells, "H_INCL" );
+        Exception::test( inclined.nb_corners() == 3
+                             && inclined.nb_stratigraphic_units() == 2,
+            "Wrong structure of H_INCL" );
+        check_lines(
+            inclined, { { 0., 10. }, { 10., 20. } }, { "Clay", "Sand" } );
+        const auto inclined_lines = sorted_lines( inclined );
+        const auto& first = inclined_lines.front()->mesh();
+        check_point( position( first, first.nb_vertices() - 1 ),
+            { { 305., 400., 60. - 5. * std::sqrt( 3. ) } }, "H_INCL boundary" );
+        const auto& last = inclined_lines.back()->mesh();
+        check_point( position( last, last.nb_vertices() - 1 ),
+            { { 310., 400., 60. - 10. * std::sqrt( 3. ) } }, "H_INCL end" );
+
+        const auto& gap = well_named( wells, "H_GAP" );
+        Exception::test(
+            gap.nb_corners() == 4 && gap.nb_stratigraphic_units() == 2,
+            "Wrong structure of H_GAP" );
+        check_lines( gap, { { 0., 10. }, { 10., 20. }, { 20., 30. } },
+            { "Clay", "", "Sand" } );
+    }
+
+    void write_file( std::string_view filename, std::string_view content )
+    {
+        std::ofstream file{ geode::to_string( filename ) };
+        file << content;
+    }
+
+    void test_variants()
+    {
+        write_file( "variants.csv", "bhid,East,North,RL\nA,0,0,10\nB,5,5,0\n" );
+        write_file( "variants_survey.csv",
+            "bhid,depth,incl,azi\nA,0,90,0\nA,10,90,0\n" );
+        write_file( "variants_intervals.csv",
+            "bhid,from,to,rock\nA,0,6,Basalt\nA,4,8,Granite\n"
+            "A,8,10,Basalt\nB,0,3,Basalt\n" );
+        const auto wells = geode::load_well( "variants.csv" );
+        Exception::test( wells.size() == 2, "Wrong number of Wells" );
+        const auto& well_a = well_named( wells, "A" );
+        // Horizontal hole towards the north; the overlapping interval is
+        // skipped and nothing is in two units
+        const auto& end = sorted_lines( well_a ).back()->mesh();
+        check_point( position( end, end.nb_vertices() - 1 ),
+            { { 0., 10., 10. } }, "horizontal hole end" );
+        Exception::test( well_a.nb_stratigraphic_units() == 1,
+            "The overlapping interval should not create a unit" );
+        check_lines( well_a, { { 0., 6. }, { 6., 8. }, { 8., 10. } },
+            { "Basalt", "", "Basalt" } );
+        // Length of B is the end of its only interval, vertical
+        const auto& well_b = well_named( wells, "B" );
+        Exception::test( well_b.nb_lines() == 1, "Wrong Lines of B" );
+    }
+
+    void test_not_loadable()
+    {
+        Exception::test(
+            geode::is_well_loadable(
+                absl::StrCat( geode::DATA_PATH, "bathy_IrishSea_XYZ.csv" ) )
+                    .value()
+                == 0,
+            "A csv without collar header should not be loadable as Well" );
+        Exception::test(
+            geode::is_well_loadable( absl::StrCat( geode::DATA_PATH,
+                                         "drillholes_collars_survey.csv" ) )
+                    .value()
+                == 0,
+            "A survey table should not be loadable as Well" );
+    }
+} // namespace
+
+int main()
+{
+    try
+    {
+        geode::OpenGeodeGeosciencesIOModelLibrary::initialize();
+        geode::Logger::set_level( geode::Logger::LEVEL::trace );
+
+        test_desurvey();
+        test_collar_survey_intervals();
+        test_variants();
+        test_not_loadable();
+
+        geode::Logger::info( "[TEST SUCCESS]" );
+
+        return 0;
+    }
+    catch( ... )
+    {
+        return geode::geode_lippincott();
+    }
+}

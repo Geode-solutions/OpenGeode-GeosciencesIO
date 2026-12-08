@@ -10,3 +10,7 @@ Found: https://www.ring-team.org/data/275-free-3d-structural-models
 
 Courtesy of Total S.A.
 
+
+## Drillholes CSV
+
+drillholes_collars*.csv: generated for the tests (no external source).

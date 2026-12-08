@@ -26,7 +26,9 @@ add_geode_library(
         "helpers/brep_geos_export.cpp"
         "helpers/structural_model_geos_export.cpp"
         "internal/brep_fem_output.cpp"
+        "internal/csv_drillholes_input.cpp"
         "internal/curve_well_input.cpp"
+        "internal/desurvey.cpp"
         "internal/geos_boundary_tables.cpp"
         "internal/geos_cell_properties.cpp"
         "internal/geos_export.cpp"
@@ -43,6 +45,7 @@ add_geode_library(
         "internal/ml_output_brep.cpp"
         "internal/ml_output_structural_model.cpp"
         "internal/shp_input.cpp"
+        "internal/well_units.cpp"
         "internal/wl_well_input.cpp"
     PUBLIC_HEADERS
         "common.hpp"
@@ -50,7 +53,9 @@ add_geode_library(
         "helpers/brep_geos_export.hpp"
         "helpers/structural_model_geos_export.hpp"
         "internal/brep_fem_output.hpp"
+        "internal/csv_drillholes_input.hpp"
         "internal/curve_well_input.hpp"
+        "internal/desurvey.hpp"
         "internal/geos_boundary_tables.hpp"
         "internal/geos_cell_properties.hpp"
         "internal/geos_deck_context.hpp"
@@ -69,6 +74,7 @@ add_geode_library(
         "internal/ml_output_impl.hpp"
         "internal/ml_output_structural_model.hpp"
         "internal/shp_input.hpp"
+        "internal/well_units.hpp"
         "internal/wl_well_input.hpp"
     PUBLIC_DEPENDENCIES
         OpenGeode::basic
