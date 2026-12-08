@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <functional>
 #include <optional>
 
 #include <absl/algorithm/container.h>
@@ -425,10 +426,10 @@ namespace
             for( const auto& row : table.rows )
             {
                 const auto name = cell( row, hole_column );
-                const auto x = to_number( row, x_column.value() );
-                const auto y = to_number( row, y_column.value() );
-                const auto z = to_number( row, z_column.value() );
-                if( name.empty() || !x || !y || !z )
+                const auto east = to_number( row, x_column.value() );
+                const auto north = to_number( row, y_column.value() );
+                const auto elevation = to_number( row, z_column.value() );
+                if( name.empty() || !east || !north || !elevation )
                 {
                     geode::Logger::warning( LOG_PREFIX,
                         " Collar row without hole id or numeric X, Y and Z, "
@@ -442,8 +443,9 @@ namespace
                     continue;
                 }
                 Hole hole{ std::string{ name },
-                    geode::Point3D{ { x.value(), y.value(), z.value() } }, {},
-                    {}, {} };
+                    geode::Point3D{
+                        { east.value(), north.value(), elevation.value() } },
+                    {}, {}, {} };
                 if( depth_column )
                 {
                     hole.max_depth = to_number( row, depth_column.value() );
@@ -454,14 +456,15 @@ namespace
             }
         }
 
-        Hole* find_hole( std::string_view name )
+        std::optional< std::reference_wrapper< Hole > > find_hole(
+            std::string_view name )
         {
             const auto hole_it = hole_ids_.find( name );
             if( hole_it == hole_ids_.end() )
             {
-                return nullptr;
+                return std::nullopt;
             }
-            return &holes_[hole_it->second];
+            return std::ref( holes_[hole_it->second] );
         }
 
         void read_survey( std::string_view survey_file )
@@ -483,13 +486,13 @@ namespace
                 "and azimuth columns" );
             for( const auto& row : table.rows )
             {
-                auto* hole = find_hole( cell( row, hole_column ) );
+                auto hole = find_hole( cell( row, hole_column ) );
                 const auto depth = to_number( row, depth_column.value() );
                 const auto azimuth = to_number( row, azimuth_column.value() );
                 const auto angle = to_number(
                     row, inclination_column ? inclination_column.value()
                                             : dip_column.value() );
-                if( hole == nullptr || !depth || !azimuth || !angle )
+                if( !hole || !depth || !azimuth || !angle )
                 {
                     geode::Logger::warning( LOG_PREFIX,
                         " Survey row of an unknown hole or without numeric "
@@ -500,7 +503,7 @@ namespace
                     inclination_column
                         ? angle.value()
                         : DEGREES_FLAT_TO_VERTICAL + angle.value();
-                hole->stations.push_back(
+                hole->get().stations.push_back(
                     { depth.value(), inclination, azimuth.value() } );
             }
             for( auto& hole : holes_ )
@@ -541,18 +544,18 @@ namespace
             }
             for( const auto& row : table.rows )
             {
-                auto* hole = find_hole( cell( row, hole_column ) );
+                auto hole = find_hole( cell( row, hole_column ) );
                 const auto from = to_number( row, from_column.value() );
                 const auto to = to_number( row, to_column.value() );
                 const auto name = cell( row, category_column );
-                if( hole == nullptr || !from || !to || name.empty() )
+                if( !hole || !from || !to || name.empty() )
                 {
                     geode::Logger::warning( LOG_PREFIX,
                         " Interval row of an unknown hole or without numeric "
                         "FROM/TO or category, ignored" );
                     continue;
                 }
-                hole->intervals.push_back(
+                hole->get().intervals.push_back(
                     { std::string{ name }, from.value(), to.value() } );
             }
         }

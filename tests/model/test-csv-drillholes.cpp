@@ -34,6 +34,7 @@
 
 #include <geode/basic/assert.hpp>
 #include <geode/basic/logger.hpp>
+#include <geode/basic/types.hpp>
 
 #include <geode/geometry/point.hpp>
 
@@ -61,8 +62,6 @@ namespace
 {
     using Exception = geode::OpenGeodeGeosciencesIOModelException;
     using Station = geode::internal::SurveyStation;
-
-    constexpr auto PI = 3.14159265358979323846;
 
     void check_point( const geode::Point3D& point,
         const std::array< double, 3 >& answer,
@@ -94,7 +93,7 @@ namespace
         // Quarter of circle from the vertical to the horizontal towards the
         // north, of length 20: radius 40 / pi
         const std::vector< Station > curved{ { 0., 0., 0. }, { 20., 90., 0. } };
-        const auto radius = 40. / PI;
+        const auto radius = 40. / M_PI;
         const auto arc = geode::internal::desurvey(
             collar, curved, std::vector< double >{ 10., 20., 30. } );
         const auto sqrt_half = std::sqrt( 0.5 );
@@ -274,6 +273,42 @@ namespace
         Exception::test( well_b.nb_lines() == 1, "Wrong Lines of B" );
     }
 
+    void test_curved_hole()
+    {
+        // Quarter of circle of length 20 from the vertical to the north, then
+        // straight to 30; the interval boundary at 10 is mid-arc
+        write_file( "curved.csv", "HOLEID,X,Y,Z,DEPTH\nC,10,20,100,30\n" );
+        write_file( "curved_survey.csv",
+            "HOLEID,DEPTH,INCL,AZIMUTH\nC,0,0,0\nC,20,90,0\n" );
+        write_file( "curved_intervals.csv",
+            "HOLEID,FROM,TO,LITHO\nC,0,10,Clay\nC,10,30,Sand\n" );
+        const auto wells = geode::load_well( "curved.csv" );
+        Exception::test( wells.size() == 1, "Wrong number of Wells" );
+        const auto& well = wells.front();
+        const std::vector< geode::internal::SurveyStation > stations{
+            { 0., 0., 0. }, { 20., 90., 0. }
+        };
+        const std::vector< double > depths{ 0., 10. };
+        const geode::Point3D collar{ { 10., 20., 100. } };
+        const auto points =
+            geode::internal::desurvey( collar, stations, depths );
+        // Chord of the half arc: 2 R sin(pi / 8) with R = 40 / pi
+        const auto abscissa = 2. * ( 40. / M_PI ) * std::sin( M_PI / 8. );
+        Exception::test( abscissa < 10. - geode::GLOBAL_EPSILON,
+            "The polyline length should be shorter than the depth" );
+        const auto lines = sorted_lines( well );
+        Exception::test( lines.size() == 2, "Wrong number of Lines" );
+        const auto& first = lines.front()->mesh();
+        const auto end = first.nb_vertices() - 1;
+        Exception::test( std::fabs( first.point( end ).value( 0 ) - abscissa )
+                             < geode::GLOBAL_EPSILON,
+            "The Corner abscissa should be the polyline length" );
+        check_point( position( first, end ),
+            { { points[1].value( 0 ), points[1].value( 1 ),
+                points[1].value( 2 ) } },
+            "Corner mid-arc" );
+    }
+
     void test_not_loadable()
     {
         Exception::test(
@@ -301,6 +336,7 @@ int main()
         test_desurvey();
         test_collar_survey_intervals();
         test_variants();
+        test_curved_hole();
         test_not_loadable();
 
         geode::Logger::info( "[TEST SUCCESS]" );

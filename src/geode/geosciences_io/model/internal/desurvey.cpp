@@ -35,7 +35,7 @@
 
 namespace
 {
-    constexpr auto DEGREES_TO_RADIANS = 3.14159265358979323846 / 180.;
+    constexpr auto DEGREES_TO_RADIANS = M_PI / 180.;
 
     geode::Vector3D tangent( const geode::internal::SurveyStation& station )
     {
