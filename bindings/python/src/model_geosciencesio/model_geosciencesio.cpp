@@ -107,19 +107,19 @@ PYBIND11_MODULE( opengeode_geosciencesio_py_model, module )
     module.def(
         "apply_petrel_well_tops",
         []( const pybind11::list& wells, std::string_view filename ) {
-            // Well is move-only: move the Wells out of the Python objects
-            // with the GIL held, then release it for the file reading
-            std::vector< geode::Well > moved;
-            moved.reserve( wells.size() );
+            // Well is move-only: clone the Wells of the list (with the GIL
+            // held), so that the caller's Wells are never modified
+            std::vector< geode::Well > clones;
+            clones.reserve( wells.size() );
             for( const auto& well : wells )
             {
-                moved.push_back( std::move( well.cast< geode::Well& >() ) );
+                clones.push_back( well.cast< const geode::Well& >().clone() );
             }
             std::vector< geode::Well > result;
             {
                 const pybind11::gil_scoped_release release;
                 result = geode::apply_petrel_well_tops(
-                    std::move( moved ), filename );
+                    std::move( clones ), filename );
             }
             pybind11::list output;
             for( auto& well : result )
@@ -137,9 +137,8 @@ PYBIND11_MODULE( opengeode_geosciencesio_py_model, module )
         "measured depth or outside the abscissa range of their Well are "
         "skipped with a warning. The Wells with tops are rebuilt (name, "
         "logs, geographic CRS, Horizons and StratigraphicUnits are kept). "
-        "The Wells of the list are consumed (moved from, so the Python "
-        "objects of the argument must not be used afterwards): use the "
-        "returned list, which has the Wells in the input order. Raise an "
+        "The given Wells are not modified: the call works on clones and "
+        "returns a new list, with the Wells in the input order. Raise an "
         "error if the file cannot be read." );
     geode::document_missing_constructors( module );
 }

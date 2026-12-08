@@ -220,6 +220,15 @@ def check_petrel_heads_and_tops():
     tops = geosciencesio.apply_petrel_well_tops(
         wells, os.path.join(DATA, "petrel_well_tops.txt")
     )
+    # The given Wells are not modified
+    check(
+        [well.name() for well in wells] == ["Well A", "Well B", "H3"]
+        and all(
+            well.nb_corners() == 2 and well.nb_lines() == 1 and well.nb_horizons() == 0
+            for well in wells
+        ),
+        "The Wells given to apply_petrel_well_tops should be unchanged",
+    )
     check(len(tops) == 3, "Applying the tops should keep the Wells")
     check(
         [well.name() for well in tops] == ["Well A", "Well B", "H3"],
@@ -244,11 +253,24 @@ def check_petrel_heads_and_tops():
     )
     try:
         geosciencesio.apply_petrel_well_tops(
-            [], os.path.join(DATA, "missing_tops.txt")
+            wells, os.path.join(DATA, "missing_tops.txt")
         )
     except opengeode.OpenGeodeDataError:
+        check(
+            len(wells) == 3 and wells[0].name() == "Well A" and wells[0].nb_corners() == 2,
+            "The Wells should stay usable after a failed call",
+        )
         return
     raise ValueError("[Test] OpenGeodeDataError expected for a missing file")
+
+
+def check_json():
+    wells = load("data.json")
+    check(len(wells) == 8, "data.json should give 8 drillholes")
+    check(
+        [well.name() for well in wells] == [f"drillhole_{i}" for i in range(8)],
+        "Wrong names of the JSON drillholes",
+    )
 
 
 def check_round_trip():
@@ -281,5 +303,6 @@ if __name__ == "__main__":
     check_csv()
     check_las()
     check_dev()
+    check_json()
     check_petrel_heads_and_tops()
     check_round_trip()

@@ -56,8 +56,8 @@ Well tops
 =========
 
 A Petrel well tops file is not a Well format of its own: apply it to the Wells
-already loaded with apply_petrel_well_tops. The Wells of the list are consumed
-(use the returned list, in the same order):
+already loaded with apply_petrel_well_tops, which leaves the given Wells
+unchanged and returns a new list of Wells, in the same order:
 
     wells = opengeode_geosciences.load_well("well_heads.txt")
     wells = opengeode_geosciencesio.apply_petrel_well_tops(wells, "tops.txt")
