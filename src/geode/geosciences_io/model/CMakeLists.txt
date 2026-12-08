@@ -24,6 +24,7 @@ add_geode_library(
     SOURCES
         "common.cpp"
         "helpers/brep_geos_export.cpp"
+        "helpers/petrel_well_tops.cpp"
         "helpers/structural_model_geos_export.cpp"
         "internal/brep_fem_output.cpp"
         "internal/csv_drillholes_input.cpp"
@@ -45,11 +46,14 @@ add_geode_library(
         "internal/ml_input.cpp"
         "internal/ml_output_brep.cpp"
         "internal/ml_output_structural_model.cpp"
+        "internal/petrel_table.cpp"
+        "internal/petrel_well_heads.cpp"
         "internal/shp_input.cpp"
         "internal/well_units.cpp"
         "internal/wl_well_input.cpp"
     PUBLIC_HEADERS
         "common.hpp"
+        "helpers/petrel_well_tops.hpp"
     INTERNAL_HEADERS
         "helpers/brep_geos_export.hpp"
         "helpers/structural_model_geos_export.hpp"
@@ -75,6 +79,8 @@ add_geode_library(
         "internal/ml_output_brep.hpp"
         "internal/ml_output_impl.hpp"
         "internal/ml_output_structural_model.hpp"
+        "internal/petrel_table.hpp"
+        "internal/petrel_well_heads.hpp"
         "internal/shp_input.hpp"
         "internal/well_units.hpp"
         "internal/wl_well_input.hpp"

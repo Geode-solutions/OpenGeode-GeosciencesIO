@@ -38,6 +38,8 @@
 
 #include <geode/geosciences_io/mesh/internal/well_dev_common.hpp>
 #include <geode/geosciences_io/mesh/internal/well_input.hpp>
+#include <geode/geosciences_io/model/internal/petrel_table.hpp>
+#include <geode/geosciences_io/model/internal/petrel_well_heads.hpp>
 
 namespace
 {
@@ -95,11 +97,27 @@ namespace geode::internal
 
     std::vector< Well > WellTxtWellInput::read()
     {
+        if( is_petrel_table( this->filename() ) )
+        {
+            OpenGeodeGeosciencesIOModelException::check_exception(
+                is_petrel_well_heads( this->filename() ), nullptr,
+                OpenGeodeException::TYPE::data,
+                "[WellTxtWellInput] Petrel file without well heads (well "
+                "tops are applied to loaded Wells with "
+                "apply_petrel_well_tops): ",
+                this->filename() );
+            return read_petrel_well_heads( this->filename() );
+        }
         return read_points_file( this->filename() );
     }
 
     Percentage WellTxtWellInput::is_loadable() const
     {
+        if( is_petrel_table( this->filename() ) )
+        {
+            return Percentage{ is_petrel_well_heads( this->filename() ) ? 1.
+                                                                        : 0. };
+        }
         return Percentage{ 1 };
     }
 } // namespace geode::internal

@@ -33,6 +33,9 @@ namespace geode::internal
      * Readers of the formats already read as EdgedCurve3D (.dat, .dev, .txt).
      * The curve is converted into a Well without geology: two Corners (the
      * ends) and one Line. The Well takes the name of the curve.
+     * A .txt file with a BEGIN HEADER block is a Petrel well heads file and
+     * gives one vertical Well per row (a factory key holds one reader per
+     * extension, so the .txt reader dispatches on the content).
      */
     class WellDatWellInput final : public WellInput
     {
