@@ -241,17 +241,15 @@ namespace
 
     using Entries = absl::flat_hash_map< std::string, Entry >;
 
-    const Entry* find_entry( const Entries& entries, const Aliases& aliases )
+    std::optional< std::string > find_text(
+        const Entries& entries, std::string_view mnemonic )
     {
-        for( const auto alias : aliases )
+        const auto entry_it = entries.find( mnemonic );
+        if( entry_it != entries.end() && !entry_it->second.value.empty() )
         {
-            const auto entry_it = entries.find( alias );
-            if( entry_it != entries.end() )
-            {
-                return &entry_it->second;
-            }
+            return entry_it->second.value;
         }
-        return nullptr;
+        return std::nullopt;
     }
 
     std::optional< double > find_number(
@@ -502,10 +500,9 @@ namespace
         void read_header()
         {
             const auto well = section_entries( Section::Kind::well );
-            if( const auto* name = find_entry( well, { "WELL" } );
-                name && !name->value.empty() )
+            if( const auto name = find_text( well, "WELL" ) )
             {
-                header_.name = name->value;
+                header_.name = name.value();
             }
             else
             {

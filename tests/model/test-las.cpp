@@ -27,6 +27,8 @@
 #include <array>
 #include <cmath>
 #include <fstream>
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -68,17 +70,17 @@ namespace
 
     const geode::Line1D& last_line( const geode::Well& well )
     {
-        const geode::Line1D* last{ nullptr };
+        std::optional< std::reference_wrapper< const geode::Line1D > > last;
         for( const auto& line : well.lines() )
         {
             if( !last
                 || line.mesh().point( 0 ).value( 0 )
-                       > last->mesh().point( 0 ).value( 0 ) )
+                       > last->get().mesh().point( 0 ).value( 0 ) )
             {
-                last = &line;
+                last = std::cref( line );
             }
         }
-        return *last;
+        return last->get();
     }
 
     template < typename Mesh >
@@ -223,19 +225,20 @@ namespace
         const auto top_points = geode::internal::desurvey( collar, stations,
             std::vector< double >{ 0., 100., 200., 300., 400., 500., 545.5 } );
         const auto viking_abscissa = abscissa_at( top_points );
-        const geode::Line1D* viking_line{ nullptr };
+        std::optional< std::reference_wrapper< const geode::Line1D > >
+            viking_line;
         for( const auto& line : well.lines() )
         {
             if( std::fabs( line.mesh().point( 0 ).value( 0 ) - viking_abscissa )
                 < geode::GLOBAL_EPSILON )
             {
-                viking_line = &line;
+                viking_line = std::cref( line );
             }
         }
-        Exception::test( viking_line != nullptr,
+        Exception::test( viking_line.has_value(),
             "The Viking Corner should be at the polyline length" );
-        check_point( position( viking_line->mesh(), 0 ), top_points.back(),
-            "Viking top" );
+        check_point( position( viking_line->get().mesh(), 0 ),
+            top_points.back(), "Viking top" );
         Exception::test( abscissa_at( top_points ) < 545.5,
             "The abscissa should be shorter than the depth" );
 
