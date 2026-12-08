@@ -27,6 +27,7 @@
 #include <array>
 #include <cmath>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -61,6 +62,13 @@
 // H_VERT is vertical without survey, H_INCL has a constant dip of -60 and an
 // azimuth of 90 (inclination 30 from the vertical, towards the east), H_GAP
 // is vertical with a gap (10 to 20) between its intervals.
+//
+// Fixtures yamarna_collars*.csv: lithology of the holes dd0001 and dd0004 of
+// https://github.com/markdlindsay/drilling
+// (data-raw/FiveYamarnaHoles_withID.csv), MIT licence, (c) 2018 M. D. Lindsay.
+// Trimmed to the first 15 observed lithology runs of each hole (0.5 m bins
+// merged, "Xobs" not observed runs left as gaps). The collars are generated
+// (the source has no coordinates and no survey).
 
 namespace
 {
@@ -456,6 +464,95 @@ namespace
         horizon_named( well, "top_b" );
     }
 
+    // Real lithology codes (see the header). Expected Lines are rebuilt from
+    // the intervals file: one per interval, plus a gap Line before an interval
+    // that does not start where the previous one ends (or at 0).
+    void test_yamarna()
+    {
+        const auto filename =
+            absl::StrCat( geode::DATA_PATH, "yamarna_collars.csv" );
+        const auto wells = geode::load_well( filename );
+        Exception::test( wells.size() == 2, "Wrong number of Wells" );
+        // x, y, z, depth
+        const std::array< std::array< double, 4 >, 2 > collars{
+            { { 450000., 6700000., 480., 356. },
+                { 450250., 6700400., 482., 69. } }
+        };
+        std::ifstream intervals{ absl::StrCat(
+            geode::DATA_PATH, "yamarna_collars_intervals.csv" ) };
+        Exception::test( intervals.good(), "Cannot open the intervals file" );
+        std::string line;
+        std::getline( intervals, line );
+        struct Interval
+        {
+            std::string hole;
+            double from;
+            double to;
+            std::string code;
+        };
+        std::vector< Interval > all;
+        while( std::getline( intervals, line ) )
+        {
+            std::vector< std::string > cells;
+            std::string cell;
+            std::istringstream stream{ line };
+            while( std::getline( stream, cell, ',' ) )
+            {
+                cells.push_back( cell );
+            }
+            all.push_back( { cells[0], std::stod( cells[1] ),
+                std::stod( cells[2] ), cells[3] } );
+        }
+        const std::array< std::string, 2 > names{ "dd0001", "dd0004" };
+        for( const auto hole_id : geode::Range{ 2 } )
+        {
+            const auto& well = well_named( wells, names[hole_id] );
+            std::vector< std::vector< double > > bounds;
+            std::vector< std::string > units;
+            std::vector< std::string > codes;
+            double position_end{ 0. };
+            for( const auto& interval : all )
+            {
+                if( interval.hole != names[hole_id] )
+                {
+                    continue;
+                }
+                if( interval.from > position_end )
+                {
+                    bounds.push_back( { position_end, interval.from } );
+                    units.emplace_back( "" );
+                }
+                bounds.push_back( { interval.from, interval.to } );
+                units.push_back( interval.code );
+                if( absl::c_find( codes, interval.code ) == codes.end() )
+                {
+                    codes.push_back( interval.code );
+                }
+                position_end = interval.to;
+            }
+            Exception::test( position_end == collars[hole_id][3],
+                "The collar depth should be the last TO" );
+            check_lines( well, bounds, units );
+            Exception::test( well.nb_stratigraphic_units() == codes.size(),
+                "Wrong number of StratigraphicUnits in ", names[hole_id] );
+            for( const auto& code : codes )
+            {
+                unit_named( well, code );
+            }
+            const auto lines = sorted_lines( well );
+            const auto& first = lines.front()->mesh();
+            const auto& last = lines.back()->mesh();
+            check_point( position( first, 0 ),
+                { { collars[hole_id][0], collars[hole_id][1],
+                    collars[hole_id][2] } },
+                "top of Yamarna hole" );
+            check_point( position( last, last.nb_vertices() - 1 ),
+                { { collars[hole_id][0], collars[hole_id][1],
+                    collars[hole_id][2] - collars[hole_id][3] } },
+                "bottom of Yamarna hole" );
+        }
+    }
+
     void test_not_loadable()
     {
         Exception::test(
@@ -487,6 +584,7 @@ int main()
         test_curved_hole_corner_at_measured_depth();
         test_markers();
         test_markers_skipped();
+        test_yamarna();
         test_not_loadable();
 
         geode::Logger::info( "[TEST SUCCESS]" );

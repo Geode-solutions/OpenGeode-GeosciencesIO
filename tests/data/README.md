@@ -15,6 +15,14 @@ Courtesy of Total S.A.
 
 drillholes_collars*.csv: generated for the tests (no external source).
 
+yamarna_collars.csv, yamarna_collars_intervals.csv: lithology (HOLEID, FROM, TO,
+LITH) of holes dd0001 and dd0004 of FiveYamarnaHoles_withID.csv,
+https://github.com/markdlindsay/drilling (data-raw/), MIT licence,
+(c) 2018 M. D. Lindsay. Trimmed to the first 15 observed lithology runs per
+hole (0.5 m depth bins merged, Depth_m taken as the bin centre, "Xobs" not
+observed runs left as gaps). The collars are generated (the source has no
+coordinates and no survey; the holes are vertical).
+
 ## LAS wells
 
 sample_2.0.las, sample_2.0_wrapped.las, sample_3.0.las: lasio test examples,
