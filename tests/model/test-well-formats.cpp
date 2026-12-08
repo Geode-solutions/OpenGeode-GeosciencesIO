@@ -52,6 +52,9 @@
 
 #include <geode/geosciences_io/model/common.hpp>
 
+// Fixture well_repeated_md.dev: hand written following the Petrel well
+// trace layout, same licence as the repository.
+
 namespace
 {
     constexpr double TOLERANCE = 1e-6;
@@ -194,6 +197,40 @@ namespace
             std::fabs( max_line_md - max_curve_md ) < TOLERANCE,
             "Wrong MD values on the Line" );
     }
+    /*!
+     * well_repeated_md.dev has a repeated measured depth: its abscissa falls
+     * back to the polyline length (vertices at 0, 5 and 17).
+     */
+    void check_dev_repeated_measured_depth()
+    {
+        const auto wells = geode::load_well(
+            absl::StrCat( geode::DATA_PATH, "well_repeated_md.dev" ) );
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            wells.size() == 1, "well_repeated_md.dev should hold 1 Well" );
+        std::vector< double > abscissas;
+        for( const auto& line : wells.front().lines() )
+        {
+            const auto& mesh = line.mesh();
+            for( const auto vertex : geode::Range{ mesh.nb_vertices() } )
+            {
+                abscissas.push_back( mesh.point( vertex ).value( 0 ) );
+            }
+        }
+        std::sort( abscissas.begin(), abscissas.end() );
+        abscissas.erase( std::unique( abscissas.begin(), abscissas.end() ),
+            abscissas.end() );
+        const std::vector< double > lengths{ 0., 5., 17. };
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            abscissas.size() == lengths.size(),
+            "Wrong number of vertices in well_repeated_md.dev" );
+        for( const auto vertex : geode::Indices{ lengths } )
+        {
+            geode::OpenGeodeGeosciencesIOModelException::test(
+                std::fabs( abscissas[vertex] - lengths[vertex] ) < 1e-9,
+                "The abscissas of well_repeated_md.dev should be the polyline "
+                "length" );
+        }
+    }
 } // namespace
 
 int main()
@@ -205,6 +242,7 @@ int main()
         check_well_formats( "test_well.dev", "TEST", true );
         check_well_formats( "test_well.txt", "test_well", false );
         check_dev_logs();
+        check_dev_repeated_measured_depth();
 
         geode::Logger::info( "TEST SUCCESS" );
         return 0;

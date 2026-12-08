@@ -44,13 +44,16 @@
 #include <geode/geosciences_io/mesh/internal/well_input.hpp>
 #include <geode/geosciences_io/model/internal/petrel_table.hpp>
 #include <geode/geosciences_io/model/internal/petrel_well_heads.hpp>
+#include <geode/geosciences_io/model/internal/well_units.hpp>
 
 namespace
 {
     /*!
      * The abscissa along the Well is the measured depth when the curve has a
-     * double "MD" vertex attribute (.dev files), else the length of the
-     * polyline.
+     * double "MD" vertex attribute (.dev files) finite and strictly
+     * increasing, else the length of the polyline (with a warning if the MD
+     * is invalid). The curve vertices are in the order of the trajectory, as
+     * the readers create them.
      */
     geode::Wire curve_into_wire( const geode::EdgedCurve3D& curve )
     {
@@ -68,8 +71,12 @@ namespace
             {
                 measured_depths.push_back( md_attribute->value( vertex ) );
             }
-            return geode::convert_curve_into_wire(
-                curve, absl::Span< const geode::index_t >{}, measured_depths );
+            if( geode::internal::measured_depths_are_abscissas( measured_depths,
+                    "[CurveWellInput]", curve.name().value_or( "" ) ) )
+            {
+                return geode::convert_curve_into_wire( curve,
+                    absl::Span< const geode::index_t >{}, measured_depths );
+            }
         }
         return geode::convert_curve_into_wire(
             curve, absl::Span< const geode::index_t >{} );

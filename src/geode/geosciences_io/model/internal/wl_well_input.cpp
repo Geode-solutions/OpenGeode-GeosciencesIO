@@ -172,9 +172,9 @@ namespace
 
     /*!
      * Trajectory polyline sampled at increasing measured depths. The
-     * abscissa is the measured depth of the PATH lines; when two samples
-     * share a measured depth, it falls back to the cumulated 3D length from
-     * the first point.
+     * abscissa is the measured depth of the PATH lines; when the measured
+     * depths are not finite and strictly increasing, it falls back to the
+     * cumulated 3D length from the first point (with a warning).
      */
     class Trajectory
     {
@@ -202,20 +202,13 @@ namespace
                 depths_.push_back( depth );
                 points_.push_back( point );
             }
-            is_measured_depth_ = absl::c_adjacent_find( depths_,
-                                     []( double depth0, double depth1 ) {
-                                         return depth1 <= depth0;
-                                     } )
-                                 == depths_.end();
+            is_measured_depth_ = geode::internal::measured_depths_are_abscissas(
+                depths_, "[WLWellInput]", data.trajectory.name.value_or( "" ) );
             if( is_measured_depth_ )
             {
                 abscissas_ = depths_;
                 return;
             }
-            geode::Logger::warning( "[WLWellInput] Well ",
-                data.trajectory.name.value_or( "" ),
-                ": several trajectory samples share a measured depth, the "
-                "abscissa is the length of the trajectory polyline" );
             for( const auto point_id : geode::Indices{ points_ } )
             {
                 abscissas_.push_back(

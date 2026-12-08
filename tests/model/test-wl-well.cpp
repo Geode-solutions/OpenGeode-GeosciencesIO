@@ -54,6 +54,7 @@
 
 // Fixture well_markers.wl: hand written following the gOcad Well ASCII format
 // (MRKR, ZONE, WLOG/REC), no external source, same licence as the repository.
+// Fixture well_repeated_md.wl: hand written, same licence as the repository.
 
 namespace
 {
@@ -269,6 +270,41 @@ namespace
         check_position(
             corners[1]->mesh(), 20., geode::Point3D{ { 500, 600, 30 } } );
     }
+
+    /*!
+     * well_repeated_md.wl has a repeated measured depth: its abscissa falls
+     * back to the polyline length (vertices at 0, 5 and 17).
+     */
+    void check_repeated_measured_depth()
+    {
+        const auto wells = geode::load_well(
+            absl::StrCat( geode::DATA_PATH, "well_repeated_md.wl" ) );
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            wells.size() == 1, "well_repeated_md.wl should hold 1 Well" );
+        std::vector< double > abscissas;
+        for( const auto& line : wells.front().lines() )
+        {
+            const auto& mesh = line.mesh();
+            for( const auto vertex : geode::Range{ mesh.nb_vertices() } )
+            {
+                abscissas.push_back( mesh.point( vertex ).value( 0 ) );
+            }
+        }
+        std::sort( abscissas.begin(), abscissas.end() );
+        abscissas.erase( std::unique( abscissas.begin(), abscissas.end() ),
+            abscissas.end() );
+        const std::vector< double > lengths{ 0., 5., 17. };
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            abscissas.size() == lengths.size(),
+            "Wrong number of vertices in well_repeated_md.wl" );
+        for( const auto vertex : geode::Indices{ lengths } )
+        {
+            geode::OpenGeodeGeosciencesIOModelException::test(
+                std::fabs( abscissas[vertex] - lengths[vertex] ) < 1e-9,
+                "The abscissas of well_repeated_md.wl should be the polyline "
+                "length" );
+        }
+    }
 } // namespace
 
 int main()
@@ -283,6 +319,7 @@ int main()
             wells.size() == 2, "well_markers.wl should hold 2 Wells" );
         check_well_a( wells[0] );
         check_well_b( wells[1] );
+        check_repeated_measured_depth();
 
         const auto plain_filename =
             absl::StrCat( geode::DATA_PATH, "2wells.wl" );

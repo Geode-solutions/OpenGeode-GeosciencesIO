@@ -43,13 +43,17 @@ namespace geode
      * after the Surface (created if needed). The measured depth of the top is
      * taken as the abscissa of the Well, which is exact for the Wells read
      * with their measured depth (.dev, .wl, LAS, CSV drillholes, Petrel well
-     * heads). For a Well whose abscissa is the length of its trajectory
-     * polyline (.dat or .txt points, JSON drillholes), the top is placed at
-     * that length, which is shorter than the measured depth on curved holes.
+     * heads) unless the reader fell back to the polyline length (measured
+     * depths not finite and strictly increasing, with a warning). For a Well
+     * whose abscissa is the length of its trajectory polyline (that fallback,
+     * .dat or .txt points without MD, JSON drillholes), the top is placed at
+     * that length, which is shorter than the measured depth on curved
+     * holes.
      * A Well with tops is rebuilt from its trajectory to insert the Corners:
      * its name, logs, geographic CRS, Horizons and StratigraphicUnits are kept.
      * Tops of Wells that are not in the given Wells, without valid measured
-     * depth or deeper than the Well are skipped with a warning.
+     * depth, shallower than the first abscissa of the Well or deeper than its
+     * last abscissa are skipped with a warning.
      * @param[in] wells The Wells to complete, consumed.
      * @param[in] filename The Petrel well tops file.
      * @return The Wells in the input order, completed when they have tops.

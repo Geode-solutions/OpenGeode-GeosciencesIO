@@ -82,6 +82,21 @@ namespace geode::internal
         const GeographicCoordinateSystemInfo& info );
 
     /*!
+     * Checks that measured depths, given in the order of the trajectory
+     * vertices from its first end, can be the abscissas of the Well: they
+     * should be finite and strictly increasing. Otherwise a warning says that
+     * the abscissa of the Well is the length of its trajectory polyline.
+     * @param[in] log_prefix Prefix of the warning, such as "[WLWellInput]".
+     * @param[in] well_name Name of the Well, for the warning.
+     * @return true if the measured depths are the abscissas of the Well.
+     */
+    [[nodiscard]] bool opengeode_geosciencesio_model_api
+        measured_depths_are_abscissas(
+            absl::Span< const double > measured_depths,
+            std::string_view log_prefix,
+            std::string_view well_name );
+
+    /*!
      * Interval of a Well, given by the abscissas of its ends along the Well.
      */
     struct AbscissaInterval

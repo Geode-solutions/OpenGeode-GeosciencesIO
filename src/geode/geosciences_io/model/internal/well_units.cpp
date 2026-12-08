@@ -27,10 +27,12 @@
 #include <cmath>
 #include <limits>
 
+#include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_map.h>
 
 #include <geode/basic/attribute_manager.hpp>
 #include <geode/basic/attribute_utils.hpp>
+#include <geode/basic/logger.hpp>
 #include <geode/basic/uuid.hpp>
 
 #include <geode/geometry/point.hpp>
@@ -211,5 +213,29 @@ namespace geode::internal
                 }
             }
         }
+    }
+
+    bool measured_depths_are_abscissas(
+        absl::Span< const double > measured_depths,
+        std::string_view log_prefix,
+        std::string_view well_name )
+    {
+        const auto is_valid = absl::c_all_of( measured_depths,
+                                  []( double depth ) {
+                                      return std::isfinite( depth );
+                                  } )
+                              && absl::c_adjacent_find( measured_depths,
+                                     []( double depth0, double depth1 ) {
+                                         return depth1 <= depth0;
+                                     } )
+                                     == measured_depths.end();
+        if( !is_valid )
+        {
+            Logger::warning( log_prefix, " Well ", well_name,
+                ": the measured depths are not finite and strictly "
+                "increasing along the trajectory, the abscissa is the length "
+                "of the trajectory polyline" );
+        }
+        return is_valid;
     }
 } // namespace geode::internal
