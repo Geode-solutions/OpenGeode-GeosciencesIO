@@ -73,3 +73,12 @@ add_geode_test(
         OpenGeode-IO::model
         ${PROJECT_NAME}::model
 )
+add_geode_test(
+    SOURCE "test-wl-well.cpp"
+    DEPENDENCIES
+        OpenGeode::basic
+        OpenGeode::mesh
+        OpenGeode::model
+        OpenGeode-Geosciences::explicit
+        ${PROJECT_NAME}::model
+)

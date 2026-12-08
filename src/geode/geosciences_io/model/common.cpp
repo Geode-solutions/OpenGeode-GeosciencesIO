@@ -47,6 +47,7 @@
 #include <geode/geosciences_io/model/internal/ml_output_brep.hpp>
 #include <geode/geosciences_io/model/internal/ml_output_structural_model.hpp>
 #include <geode/geosciences_io/model/internal/shp_input.hpp>
+#include <geode/geosciences_io/model/internal/wl_well_input.hpp>
 
 namespace
 {
@@ -77,6 +78,13 @@ namespace
             geode::SectionInputFactory::register_creator<
                 geode::internal::SHPInput >( shp_ext );
         }
+    }
+
+    void register_well_input()
+    {
+        geode::WellInputFactory::register_creator<
+            geode::internal::WLWellInput >(
+            geode::internal::WLWellInput::extension().data() );
     }
 
     void register_brep_output()
@@ -119,6 +127,7 @@ namespace geode
         register_structural_model_input();
         register_structural_model_output();
         register_section_input();
+        register_well_input();
         register_brep_output();
         register_horizons_stack_input();
         register_simulation_checkers();

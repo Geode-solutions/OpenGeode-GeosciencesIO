@@ -41,6 +41,7 @@ add_geode_library(
         "internal/ml_output_brep.cpp"
         "internal/ml_output_structural_model.cpp"
         "internal/shp_input.cpp"
+        "internal/wl_well_input.cpp"
     PUBLIC_HEADERS
         "common.hpp"
     INTERNAL_HEADERS
@@ -64,6 +65,7 @@ add_geode_library(
         "internal/ml_output_impl.hpp"
         "internal/ml_output_structural_model.hpp"
         "internal/shp_input.hpp"
+        "internal/wl_well_input.hpp"
     PUBLIC_DEPENDENCIES
         OpenGeode::basic
     PRIVATE_DEPENDENCIES

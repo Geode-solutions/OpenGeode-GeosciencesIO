@@ -45,6 +45,7 @@ add_geode_library(
         "vo_input.cpp"
         "vs_input.cpp"
         "vs_output.cpp"
+        "wl_common.cpp"
         "wl_input.cpp"
         "well_dat_input.cpp"
         "well_dev_input.cpp"
@@ -78,6 +79,7 @@ add_geode_library(
         "internal/well_dat_input.hpp"
         "internal/well_dev_input.hpp"
         "internal/well_txt_input.hpp"
+        "internal/wl_common.hpp"
         "internal/wl_input.hpp"
     PUBLIC_DEPENDENCIES
         OpenGeode::basic
