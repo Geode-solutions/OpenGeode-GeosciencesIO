@@ -41,7 +41,7 @@ namespace geode
 {
     class Well;
     class WellBuilder;
-    class GeographicCoordinateSystemInfo;
+    struct GeographicCoordinateSystemInfo;
 } // namespace geode
 
 namespace geode::internal
