@@ -301,6 +301,22 @@ namespace
             wells.size() == 1, "Drillholes before the parse error are lost" );
     }
 
+    void test_single_record_drillholes()
+    {
+        constexpr auto filename = "drillholes_single_record.json";
+        write_file( filename, R"({
+            "drillholes_df": [
+                { "drillhole": "S", "x": 5, "y": 5, "z": 5 },
+                { "drillhole": "A", "x": 0, "y": 0, "z": 0 },
+                { "drillhole": "A", "x": 0, "y": 0, "z": -1 }
+            ]
+        })" );
+        const auto wells = geode::load_well( filename );
+        Exception::test( wells.size() == 1,
+            "The single record drillhole should be skipped" );
+        check_well( wells.front(), "A", 2 );
+    }
+
     void test_not_loadable(
         std::string_view filename, std::string_view content )
     {
@@ -333,6 +349,23 @@ namespace
             ]
         })" );
         test_not_loadable( "drillholes_not_an_object.json", "[ 1, 2 ]" );
+        write_file( "drillholes_all_single.json", R"({
+            "drillholes_df": [
+                { "drillhole": "S", "x": 5, "y": 5, "z": 5 },
+                { "drillhole": "T", "x": 6, "y": 6, "z": 6 }
+            ]
+        })" );
+        try
+        {
+            [[maybe_unused]] const auto wells =
+                geode::load_well( "drillholes_all_single.json" );
+        }
+        catch( const geode::OpenGeodeException& )
+        {
+            return;
+        }
+        Exception::test( false, "A file of single record drillholes should "
+                                "not be loaded" );
     }
 } // namespace
 
@@ -347,6 +380,7 @@ int main()
         test_synthetic_file();
         test_default_column_and_invalid_crs();
         test_truncated_after_drillholes();
+        test_single_record_drillholes();
         test_invalid_files();
 
         geode::Logger::info( "[TEST SUCCESS]" );

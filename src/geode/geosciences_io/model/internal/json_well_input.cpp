@@ -29,6 +29,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_map.h>
+#include <absl/strings/str_join.h>
 
 #include <geode/basic/attribute_manager.hpp>
 #include <geode/basic/logger.hpp>
@@ -117,10 +118,12 @@ namespace
             geode::internal::warn_ignored_json_strings(
                 records_, DRILLHOLES_KEY, WELL_LOG_PREFIX, drillhole_column_ );
             group_records();
+            remove_single_record_drillholes();
             geode::OpenGeodeGeosciencesIOModelException::check_exception(
                 !drillholes_.empty(), nullptr,
                 geode::OpenGeodeException::TYPE::data, WELL_LOG_PREFIX,
-                " No valid record with a drillhole and numeric x, y and z in ",
+                " No drillhole with at least 2 records having a numeric x, y "
+                "and z in ",
                 DRILLHOLES_KEY );
         }
 
@@ -165,6 +168,30 @@ namespace
             return geode::Point3D{ { records_.coordinates[0][record_id],
                 records_.coordinates[1][record_id],
                 records_.coordinates[2][record_id] } };
+        }
+
+        void remove_single_record_drillholes()
+        {
+            std::vector< std::string > skipped;
+            std::vector< Drillhole > valid;
+            for( auto& drillhole : drillholes_ )
+            {
+                if( drillhole.records.size() < 2 )
+                {
+                    skipped.push_back( drillhole.name );
+                }
+                else
+                {
+                    valid.push_back( std::move( drillhole ) );
+                }
+            }
+            if( !skipped.empty() )
+            {
+                geode::Logger::warning( WELL_LOG_PREFIX, " ", skipped.size(),
+                    " drillholes with less than 2 valid records are skipped: ",
+                    absl::StrJoin( skipped, ", " ) );
+            }
+            drillholes_ = std::move( valid );
         }
 
         void group_records()
