@@ -54,6 +54,7 @@
 #include <geode/model/mixin/core/line.hpp>
 #include <geode/model/representation/core/wire.hpp>
 
+#include <geode/geosciences/explicit/geometry/geographic_coordinate_system.hpp>
 #include <geode/geosciences/explicit/mixin/core/horizon.hpp>
 #include <geode/geosciences/explicit/mixin/core/stratigraphic_unit.hpp>
 #include <geode/geosciences/explicit/representation/builder/well_builder.hpp>
@@ -340,6 +341,12 @@ namespace
         if( well.name() )
         {
             builder.set_name( well.name().value() );
+        }
+        if( const auto info =
+                geode::internal::trajectory_geographic_info( well ) )
+        {
+            geode::internal::set_trajectory_geographic_info(
+                rebuilt, builder, info.value() );
         }
         geode::internal::add_horizons( rebuilt, builder, markers );
         geode::internal::add_stratigraphic_units( rebuilt, builder, intervals );

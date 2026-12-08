@@ -24,3 +24,4 @@ https://github.com/kinverarity1/lasio (tests/examples), MIT licence.
 
 petrel_well_heads.txt, petrel_well_tops.txt: generated for the tests from the
 documented Petrel ASCII export layouts (no external source).
+petrel_well_tops_geology.txt: same, for the Wells of well_markers.wl and data.json.

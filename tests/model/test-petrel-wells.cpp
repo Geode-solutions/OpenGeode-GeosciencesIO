@@ -23,8 +23,12 @@
 
 #include <geode/tests_config.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -47,7 +51,9 @@
 #include <geode/model/mixin/core/corner.hpp>
 #include <geode/model/mixin/core/line.hpp>
 
+#include <geode/geosciences/explicit/geometry/geographic_coordinate_system.hpp>
 #include <geode/geosciences/explicit/mixin/core/horizon.hpp>
+#include <geode/geosciences/explicit/mixin/core/stratigraphic_unit.hpp>
 #include <geode/geosciences/explicit/representation/core/well.hpp>
 #include <geode/geosciences/explicit/representation/io/well_input.hpp>
 
@@ -61,9 +67,11 @@ namespace
 {
     constexpr double TOLERANCE = 1e-6;
 
-    void test( bool condition, std::string_view message )
+    template < typename... Args >
+    void test( bool condition, const Args&... message )
     {
-        geode::OpenGeodeGeosciencesIOModelException::test( condition, message );
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            condition, message... );
     }
 
     geode::Point3D trajectory_point( const geode::Corner1D& corner )
@@ -256,6 +264,167 @@ namespace
                               .attribute_ids_matching_name( "MD" );
         test( logs.has_value(), "The MD log should be kept" );
     }
+    struct GeologySnapshot
+    {
+        std::map< std::string, std::set< double > > horizons;
+        std::map< std::string, double > unit_lengths;
+        std::map< std::string, std::set< double > > unit_ends;
+        std::map< std::string, std::map< double, double > > logs;
+        geode::index_t nb_corners;
+        geode::index_t nb_lines;
+    };
+
+    double rounded( double value )
+    {
+        return std::round( value * 1e6 ) / 1e6;
+    }
+
+    GeologySnapshot snapshot( const geode::Well& well )
+    {
+        GeologySnapshot result{ {}, {}, {}, {}, well.nb_corners(),
+            well.nb_lines() };
+        for( const auto& horizon : well.horizons() )
+        {
+            auto& abscissas = result.horizons[horizon.name().value_or( "" )];
+            for( const auto& corner : well.horizon_items( horizon ) )
+            {
+                abscissas.insert(
+                    rounded( corner.mesh().point( 0 ).value( 0 ) ) );
+            }
+        }
+        for( const auto& unit : well.stratigraphic_units() )
+        {
+            const auto name = unit.name().value_or( "" );
+            result.unit_lengths[name] = 0;
+            for( const auto& line : well.stratigraphic_unit_items( unit ) )
+            {
+                const auto& mesh = line.mesh();
+                const auto start = mesh.point( 0 ).value( 0 );
+                const auto end =
+                    mesh.point( mesh.nb_vertices() - 1 ).value( 0 );
+                result.unit_lengths[name] += end - start;
+                result.unit_ends[name].insert( rounded( start ) );
+                result.unit_ends[name].insert( rounded( end ) );
+            }
+        }
+        for( const auto& line : well.lines() )
+        {
+            const auto& mesh = line.mesh();
+            auto& manager = mesh.vertex_attribute_manager();
+            for( const auto name : { "GR", "RHOB" } )
+            {
+                const auto ids = manager.attribute_ids_matching_name( name );
+                if( !ids )
+                {
+                    continue;
+                }
+                const auto attribute =
+                    manager.find_attribute< geode::VariableAttribute, double >(
+                        ids->front() );
+                for( const auto vertex : geode::Range{ mesh.nb_vertices() } )
+                {
+                    result.logs[name]
+                               [rounded( mesh.point( vertex ).value( 0 ) )] =
+                        attribute->value( vertex );
+                }
+            }
+        }
+        return result;
+    }
+
+    void check_geology_kept(
+        const GeologySnapshot& before, const GeologySnapshot& after )
+    {
+        for( const auto& [name, abscissas] : before.horizons )
+        {
+            const auto it = after.horizons.find( name );
+            test( it != after.horizons.end(),
+                "An existing Horizon should be kept" );
+            test( std::includes( it->second.begin(), it->second.end(),
+                      abscissas.begin(), abscissas.end() ),
+                "The Corners of an existing Horizon should be kept" );
+        }
+        for( const auto& [name, length] : before.unit_lengths )
+        {
+            const auto it = after.unit_lengths.find( name );
+            test( it != after.unit_lengths.end()
+                      && std::fabs( it->second - length ) < TOLERANCE
+                      && it->second > 0,
+                "The Lines of an existing unit should be kept" );
+            const auto& ends = after.unit_ends.at( name );
+            test( std::includes( ends.begin(), ends.end(),
+                      before.unit_ends.at( name ).begin(),
+                      before.unit_ends.at( name ).end() ),
+                "The extent of an existing unit should be kept" );
+        }
+        for( const auto& [name, values] : before.logs )
+        {
+            for( const auto& [abscissa, value] : values )
+            {
+                const auto it = after.logs.at( name ).find( abscissa );
+                test(
+                    it != after.logs.at( name ).end()
+                        && ( ( std::isnan( value ) && std::isnan( it->second ) )
+                             || std::fabs( it->second - value ) < TOLERANCE ),
+                    "A log value should be kept at ", name, " ", abscissa );
+            }
+        }
+    }
+
+    void check_tops_on_geology()
+    {
+        auto wells = geode::load_well(
+            absl::StrCat( geode::DATA_PATH, "well_markers.wl" ) );
+        const auto tops =
+            absl::StrCat( geode::DATA_PATH, "petrel_well_tops_geology.txt" );
+        const auto before = snapshot( wells.front() );
+        test( !before.horizons.empty() && !before.unit_lengths.empty()
+                  && !before.logs.empty(),
+            "well_a should hold Horizons, units and logs" );
+        wells = geode::apply_petrel_well_tops( std::move( wells ), tops );
+        test( wells.size() == 2, "Applying tops should keep the Wells" );
+        const auto after = snapshot( wells.front() );
+        test( after.horizons.size() == before.horizons.size() + 2
+                  && after.nb_corners == before.nb_corners + 2,
+            "Two Corners and two Horizons should be added to well_a" );
+        check_geology_kept( before, after );
+
+        wells = geode::apply_petrel_well_tops( std::move( wells ), tops );
+        const auto twice = snapshot( wells.front() );
+        test( twice.horizons == after.horizons
+                  && twice.unit_lengths == after.unit_lengths
+                  && twice.nb_corners == after.nb_corners
+                  && twice.nb_lines == after.nb_lines,
+            "Applying the same tops twice should change nothing" );
+        check_geology_kept( before, twice );
+    }
+
+    void check_tops_on_json()
+    {
+        auto wells =
+            geode::load_well( absl::StrCat( geode::DATA_PATH, "data.json" ) );
+        wells = geode::apply_petrel_well_tops( std::move( wells ),
+            absl::StrCat( geode::DATA_PATH, "petrel_well_tops_geology.txt" ) );
+        const auto& well = find_well( wells, "drillhole_0" );
+        test( well.nb_corners() == 3 && well.nb_horizons() == 1,
+            "drillhole_0 should get one Corner and one Horizon" );
+        const auto check_crs = []( const auto& mesh ) {
+            const auto* crs =
+                dynamic_cast< const geode::GeographicCoordinateSystem3D* >(
+                    &mesh.coordinate_reference_system_manager3D()
+                        .find_coordinate_reference_system( "trajectory" ) );
+            test( crs != nullptr && crs->info().authority_code() == "EPSG:3949",
+                "The geographic CRS should survive the rebuild" );
+        };
+        for( const auto& corner : well.corners() )
+        {
+            check_crs( corner.mesh() );
+        }
+        for( const auto& line : well.lines() )
+        {
+            check_crs( line.mesh() );
+        }
+    }
 } // namespace
 
 int main()
@@ -265,6 +434,8 @@ int main()
         geode::OpenGeodeGeosciencesIOModelLibrary::initialize();
         check_tops_on_heads();
         check_tops_on_dev();
+        check_tops_on_geology();
+        check_tops_on_json();
 
         geode::Logger::info( "TEST SUCCESS" );
         return 0;

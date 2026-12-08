@@ -40,11 +40,46 @@
 #include <geode/model/mixin/core/corner.hpp>
 #include <geode/model/mixin/core/line.hpp>
 
+#include <geode/mesh/builder/coordinate_reference_system_manager_builder.hpp>
+#include <geode/mesh/builder/edged_curve_builder.hpp>
+#include <geode/mesh/builder/point_set_builder.hpp>
+#include <geode/mesh/core/attribute_coordinate_reference_system.hpp>
+#include <geode/mesh/core/coordinate_reference_system_manager.hpp>
+#include <geode/mesh/core/edged_curve.hpp>
+
+#include <geode/geosciences/explicit/geometry/geographic_coordinate_system.hpp>
 #include <geode/geosciences/explicit/representation/builder/well_builder.hpp>
 #include <geode/geosciences/explicit/representation/core/well.hpp>
 
 namespace
 {
+    constexpr auto TRAJECTORY_CRS_NAME = "trajectory";
+
+    template < typename Mesh, typename Builder >
+    void assign_trajectory_info( const Mesh& mesh,
+        Builder& builder,
+        const geode::GeographicCoordinateSystemInfo& info )
+    {
+        const auto& crs_manager = mesh.coordinate_reference_system_manager3D();
+        const auto* trajectory =
+            dynamic_cast< const geode::AttributeCoordinateReferenceSystem3D* >(
+                &crs_manager.find_coordinate_reference_system(
+                    TRAJECTORY_CRS_NAME ) );
+        geode::OpenGeodeGeosciencesIOModelException::check_exception(
+            trajectory != nullptr, nullptr,
+            geode::OpenGeodeException::TYPE::data, "[WellUnits]",
+            " The trajectory CRS is not based on an attribute" );
+        auto crs = std::make_shared< geode::GeographicCoordinateSystem3D >(
+            mesh.vertex_attribute_manager(), trajectory->attribute_id(), info );
+        auto crs_builder =
+            builder.coordinate_reference_system_manager_builder3D();
+        crs_builder.delete_coordinate_reference_system( TRAJECTORY_CRS_NAME );
+        crs_builder.register_coordinate_reference_system(
+            TRAJECTORY_CRS_NAME, std::move( crs ) );
+        crs_builder.set_active_coordinate_reference_system(
+            TRAJECTORY_CRS_NAME );
+    }
+
     const geode::Corner1D& corner_at( const geode::Well& well, double abscissa )
     {
         for( const auto& corner : well.corners() )
@@ -85,6 +120,42 @@ namespace geode::internal
                 name, values, properties );
         return manager.find_attribute< VariableAttribute, double >(
             attribute_id );
+    }
+
+    std::optional< GeographicCoordinateSystemInfo > trajectory_geographic_info(
+        const Well& well )
+    {
+        for( const auto& corner : well.corners() )
+        {
+            const auto* crs =
+                dynamic_cast< const GeographicCoordinateSystem3D* >(
+                    &corner.mesh()
+                        .coordinate_reference_system_manager3D()
+                        .find_coordinate_reference_system(
+                            TRAJECTORY_CRS_NAME ) );
+            if( crs )
+            {
+                return crs->info();
+            }
+            break;
+        }
+        return std::nullopt;
+    }
+
+    void set_trajectory_geographic_info( const Well& well,
+        WellBuilder& builder,
+        const GeographicCoordinateSystemInfo& info )
+    {
+        for( const auto& corner : well.corners() )
+        {
+            auto mesh_builder = builder.corner_mesh_builder( corner );
+            assign_trajectory_info( corner.mesh(), *mesh_builder, info );
+        }
+        for( const auto& line : well.lines() )
+        {
+            auto mesh_builder = builder.line_mesh_builder( line );
+            assign_trajectory_info( line.mesh(), *mesh_builder, info );
+        }
     }
 
     void add_horizons( const Well& well,

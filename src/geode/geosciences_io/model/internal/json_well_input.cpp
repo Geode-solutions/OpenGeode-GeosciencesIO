@@ -22,6 +22,7 @@
  */
 
 #include <geode/geosciences_io/model/internal/json_well_input.hpp>
+#include <geode/geosciences_io/model/internal/well_units.hpp>
 
 #include <cmath>
 #include <limits>
@@ -269,48 +270,10 @@ namespace
             builder.set_name( name );
             if( info )
             {
-                for( const auto& corner : well.corners() )
-                {
-                    auto mesh_builder = builder.corner_mesh_builder( corner );
-                    assign_trajectory_info(
-                        corner.mesh(), *mesh_builder, info.value() );
-                }
-                for( const auto& line : well.lines() )
-                {
-                    auto mesh_builder = builder.line_mesh_builder( line );
-                    assign_trajectory_info(
-                        line.mesh(), *mesh_builder, info.value() );
-                }
+                geode::internal::set_trajectory_geographic_info(
+                    well, builder, info.value() );
             }
             return well;
-        }
-
-        template < typename Mesh, typename Builder >
-        static void assign_trajectory_info( const Mesh& mesh,
-            Builder& builder,
-            const geode::GeographicCoordinateSystemInfo& info )
-        {
-            const auto& crs_manager =
-                mesh.coordinate_reference_system_manager3D();
-            const auto* trajectory = dynamic_cast<
-                const geode::AttributeCoordinateReferenceSystem3D* >(
-                &crs_manager.find_coordinate_reference_system(
-                    TRAJECTORY_CRS_NAME ) );
-            geode::OpenGeodeGeosciencesIOModelException::check_exception(
-                trajectory != nullptr, nullptr,
-                geode::OpenGeodeException::TYPE::data, WELL_LOG_PREFIX,
-                " The trajectory CRS is not based on an attribute" );
-            auto crs = std::make_shared< geode::GeographicCoordinateSystem3D >(
-                mesh.vertex_attribute_manager(), trajectory->attribute_id(),
-                info );
-            auto crs_builder =
-                builder.coordinate_reference_system_manager_builder3D();
-            crs_builder.delete_coordinate_reference_system(
-                TRAJECTORY_CRS_NAME );
-            crs_builder.register_coordinate_reference_system(
-                TRAJECTORY_CRS_NAME, std::move( crs ) );
-            crs_builder.set_active_coordinate_reference_system(
-                TRAJECTORY_CRS_NAME );
         }
 
         void read_attributes(

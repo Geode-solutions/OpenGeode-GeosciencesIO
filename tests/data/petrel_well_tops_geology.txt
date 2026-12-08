@@ -1,0 +1,13 @@
+# Petrel well tops, generated from the documented ASCII export layout
+# for Wells that already hold geology (well_markers.wl, data.json)
+BEGIN HEADER
+X
+Y
+Z
+MD
+Well
+Surface
+END HEADER
+0.0 0.0 0.0 2.5 well_a "Top Mid"
+0.0 0.0 0.0 15.0 well_a "Top Deep"
+0.0 0.0 0.0 1.0 drillhole_0 "Top Mid"

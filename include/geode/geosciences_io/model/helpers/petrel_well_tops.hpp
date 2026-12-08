@@ -43,10 +43,14 @@ namespace geode
      * after the Surface (created if needed). The measured depth is located on
      * the Well through its "MD" log when it has one (.dev files), else it is
      * taken as the abscissa (Wells from Petrel well heads, vertical).
+     * Wells desurveyed from LAS or CSV files have no MD log and an abscissa
+     * equal to the polyline length of the desurveyed path, which is a little
+     * shorter than the measured depth on curved holes: their tops land
+     * slightly shallower than their MD.
      * A Well with tops is rebuilt from its trajectory to insert the Corners:
-     * its name, logs, Horizons and StratigraphicUnits are kept. Tops of Wells
-     * that are not in the given Wells, without valid measured depth or deeper
-     * than the Well are skipped with a warning.
+     * its name, logs, geographic CRS, Horizons and StratigraphicUnits are kept.
+     * Tops of Wells that are not in the given Wells, without valid measured
+     * depth or deeper than the Well are skipped with a warning.
      * @param[in] wells The Wells to complete, consumed.
      * @param[in] filename The Petrel well tops file.
      * @return The Wells in the input order, completed when they have tops.

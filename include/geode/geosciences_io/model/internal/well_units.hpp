@@ -24,6 +24,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -40,6 +41,7 @@ namespace geode
 {
     class Well;
     class WellBuilder;
+    class GeographicCoordinateSystemInfo;
 } // namespace geode
 
 namespace geode::internal
@@ -61,6 +63,23 @@ namespace geode::internal
     void opengeode_geosciencesio_model_api add_horizons( const Well& well,
         WellBuilder& builder,
         absl::Span< const std::pair< std::string, double > > markers );
+
+    /*!
+     * @return The geographic coordinate system info of the "trajectory" CRS
+     * of the first Corner of the Well, empty if the CRS is not geographic.
+     */
+    [[nodiscard]] std::optional< GeographicCoordinateSystemInfo >
+        opengeode_geosciencesio_model_api trajectory_geographic_info(
+            const Well& well );
+
+    /*!
+     * Makes the "trajectory" CRS of every Corner and Line of the Well a
+     * geographic CRS with the given info (it is a plain CRS otherwise).
+     */
+    void opengeode_geosciencesio_model_api set_trajectory_geographic_info(
+        const Well& well,
+        WellBuilder& builder,
+        const GeographicCoordinateSystemInfo& info );
 
     /*!
      * Interval of a Well, given by the abscissas of its ends along the Well.
