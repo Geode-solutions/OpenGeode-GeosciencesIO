@@ -35,9 +35,14 @@ namespace geode::internal
      *   <stem>.csv            HOLEID, X, Y, Z [, max depth]
      *   <stem>_survey.csv     HOLEID, DEPTH, DIP or INCLINATION, AZIMUTH
      *   <stem>_intervals.csv  HOLEID, FROM, TO, <category columns>
-     * The survey and intervals files are optional and looked for in the
-     * directory of the collar file. Without survey the holes are vertical,
-     * without intervals the Wells have no StratigraphicUnit.
+     *   <stem>_markers.csv    HOLEID, MD (or DEPTH), HORIZON (or SURFACE,
+     *                         MARKER, TOP)
+     * The survey, intervals and markers files are optional and looked for in
+     * the directory of the collar file. Without survey the holes are vertical,
+     * without intervals the Wells have no StratigraphicUnit, without markers
+     * no Horizon. A marker is a Corner at its measured depth, in the Horizon
+     * named after it; a marker beyond the hole length or of an unknown hole
+     * is skipped with a warning.
      * The header names are case-insensitive, with aliases (BHID, HOLE_ID, EAST,
      * NORTH, RL, ELEV, FROM, TO, INCL, ...). A DIP column is negative downward
      * (inclination from vertical = 90 + dip), an INCL/INCLINATION column is the

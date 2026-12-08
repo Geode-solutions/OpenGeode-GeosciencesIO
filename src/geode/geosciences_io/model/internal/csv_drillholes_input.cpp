@@ -63,10 +63,11 @@ namespace
     constexpr auto LOG_PREFIX = "[CSVDrillholesInput]";
     constexpr auto SURVEY_SUFFIX = "_survey.csv";
     constexpr auto INTERVALS_SUFFIX = "_intervals.csv";
+    constexpr auto MARKERS_SUFFIX = "_markers.csv";
     constexpr double DEGREES_FLAT_TO_VERTICAL = 90.;
 
     const Aliases HOLE_ALIASES{ "HOLEID", "HOLE_ID", "BHID", "HOLE", "DHID",
-        "DRILLHOLE", "DRILLHOLE_ID" };
+        "WELL", "DRILLHOLE", "DRILLHOLE_ID" };
     const Aliases X_ALIASES{ "X", "EAST", "EASTING", "XCOLLAR" };
     const Aliases Y_ALIASES{ "Y", "NORTH", "NORTHING", "YCOLLAR" };
     const Aliases Z_ALIASES{ "Z", "RL", "ELEV", "ELEVATION", "ZCOLLAR" };
@@ -78,6 +79,8 @@ namespace
     const Aliases AZIMUTH_ALIASES{ "AZIMUTH", "AZI", "AZ", "BEARING" };
     const Aliases FROM_ALIASES{ "FROM", "DEPTH_FROM", "FROM_DEPTH" };
     const Aliases TO_ALIASES{ "TO", "DEPTH_TO", "TO_DEPTH" };
+    const Aliases MARKER_DEPTH_ALIASES{ "MD", "DEPTH" };
+    const Aliases MARKER_NAME_ALIASES{ "HORIZON", "SURFACE", "MARKER", "TOP" };
 
     std::string clean_cell( std::string_view cell )
     {
@@ -206,6 +209,7 @@ namespace
         std::optional< double > max_depth;
         std::vector< geode::internal::SurveyStation > stations;
         std::vector< Interval > intervals;
+        std::vector< std::pair< std::string, double > > markers;
     };
 
     std::string companion( std::string_view filename, std::string_view suffix )
@@ -231,6 +235,11 @@ namespace
             if( geode::file_exists( intervals_file ) )
             {
                 read_intervals( intervals_file );
+            }
+            const auto markers_file = companion( filename_, MARKERS_SUFFIX );
+            if( geode::file_exists( markers_file ) )
+            {
+                read_markers( markers_file );
             }
         }
 
@@ -263,6 +272,10 @@ namespace
             {
                 depths.push_back( interval.from );
                 depths.push_back( interval.to );
+            }
+            for( const auto& marker : hole.markers )
+            {
+                depths.push_back( marker.second );
             }
             depths.erase( std::remove_if( depths.begin(), depths.end(),
                               [length]( double depth ) {
@@ -369,30 +382,47 @@ namespace
             };
             std::vector< geode::internal::AbscissaInterval > intervals;
             std::vector< double > corner_abscissas;
+            const auto add_corner = [&corner_abscissas, &depths](
+                                        double abscissa ) {
+                if( abscissa > geode::GLOBAL_EPSILON
+                    && abscissa < depths.back() - geode::GLOBAL_EPSILON
+                    && absl::c_none_of(
+                        corner_abscissas,
+                        [abscissa]( double other ) {
+                            return std::fabs( abscissa - other )
+                                   <= geode::GLOBAL_EPSILON;
+                        } ) )
+                {
+                    corner_abscissas.push_back( abscissa );
+                }
+            };
             for( const auto& interval : valid_intervals( hole, length ) )
             {
                 const auto start = abscissa_of( interval.from );
                 const auto end = abscissa_of( interval.to );
                 intervals.push_back( { interval.name, start, end } );
-                for( const auto abscissa : { start, end } )
+                add_corner( start );
+                add_corner( end );
+            }
+            std::vector< std::pair< std::string, double > > markers;
+            for( const auto& [name, depth] : hole.markers )
+            {
+                if( depth < 0. || depth > length )
                 {
-                    if( abscissa > geode::GLOBAL_EPSILON
-                        && abscissa < depths.back() - geode::GLOBAL_EPSILON
-                        && absl::c_none_of(
-                            corner_abscissas,
-                            [abscissa]( double other ) {
-                                return std::fabs( abscissa - other )
-                                       <= geode::GLOBAL_EPSILON;
-                            } ) )
-                    {
-                        corner_abscissas.push_back( abscissa );
-                    }
+                    geode::Logger::warning( LOG_PREFIX, " Hole ", hole.name,
+                        ": the marker ", name, " at ", depth,
+                        " is outside of the hole, ignored" );
+                    continue;
                 }
+                const auto abscissa = abscissa_of( depth );
+                markers.emplace_back( name, abscissa );
+                add_corner( abscissa );
             }
             geode::Well well{ geode::convert_curve_into_wire(
                 *curve, corner_abscissas, depths ) };
             geode::WellBuilder builder{ well };
             builder.set_name( hole.name );
+            geode::internal::add_horizons( well, builder, markers );
             geode::internal::add_stratigraphic_units(
                 well, builder, intervals );
             return well;
@@ -433,7 +463,7 @@ namespace
                 Hole hole{ std::string{ name },
                     geode::Point3D{
                         { east.value(), north.value(), elevation.value() } },
-                    {}, {}, {} };
+                    {}, {}, {}, {} };
                 if( depth_column )
                 {
                     hole.max_depth = to_number( row, depth_column.value() );
@@ -548,6 +578,35 @@ namespace
             }
         }
 
+        void read_markers( std::string_view markers_file )
+        {
+            const auto table = read_table( markers_file );
+            const auto hole_column = find_column( table.header, HOLE_ALIASES );
+            const auto depth_column =
+                find_column( table.header, MARKER_DEPTH_ALIASES );
+            const auto name_column =
+                find_column( table.header, MARKER_NAME_ALIASES );
+            geode::OpenGeodeGeosciencesIOModelException::check_exception(
+                hole_column && depth_column && name_column, nullptr,
+                geode::OpenGeodeException::TYPE::data, LOG_PREFIX,
+                " The markers file needs hole id, MD and horizon columns" );
+            for( const auto& row : table.rows )
+            {
+                auto hole = find_hole( cell( row, hole_column ) );
+                const auto depth = to_number( row, depth_column.value() );
+                const auto name = cell( row, name_column );
+                if( !hole || !depth || name.empty() )
+                {
+                    geode::Logger::warning( LOG_PREFIX,
+                        " Marker row of an unknown hole or without numeric "
+                        "MD or horizon, ignored" );
+                    continue;
+                }
+                hole->get().markers.emplace_back(
+                    std::string{ name }, depth.value() );
+            }
+        }
+
     private:
         std::string filename_;
         std::vector< Hole > holes_;
@@ -565,7 +624,8 @@ namespace geode::internal
     auto CSVDrillholesInput::additional_files() const -> AdditionalFiles
     {
         AdditionalFiles files;
-        for( const auto suffix : { SURVEY_SUFFIX, INTERVALS_SUFFIX } )
+        for( const auto suffix :
+            { SURVEY_SUFFIX, INTERVALS_SUFFIX, MARKERS_SUFFIX } )
         {
             const auto file = companion( filename(), suffix );
             files.optional_files.emplace_back( file, !file_exists( file ) );

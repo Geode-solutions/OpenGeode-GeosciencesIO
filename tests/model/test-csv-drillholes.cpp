@@ -49,6 +49,7 @@
 #include <geode/model/mixin/core/corner.hpp>
 #include <geode/model/mixin/core/line.hpp>
 
+#include <geode/geosciences/explicit/mixin/core/horizon.hpp>
 #include <geode/geosciences/explicit/mixin/core/stratigraphic_unit.hpp>
 #include <geode/geosciences/explicit/representation/core/well.hpp>
 #include <geode/geosciences/explicit/representation/io/well_input.hpp>
@@ -147,6 +148,20 @@ namespace
             "No StratigraphicUnit named ", name };
     }
 
+    const geode::Horizon1D& horizon_named(
+        const geode::Well& well, std::string_view name )
+    {
+        for( const auto& horizon : well.horizons() )
+        {
+            if( horizon.name() == name )
+            {
+                return horizon;
+            }
+        }
+        throw Exception{ nullptr, geode::OpenGeodeException::TYPE::data,
+            "No Horizon named ", name };
+    }
+
     const geode::Well& well_named(
         const std::vector< geode::Well >& wells, std::string_view name )
     {
@@ -204,9 +219,12 @@ namespace
         Exception::test( geode::is_well_loadable( filename ).value() == 1,
             "The collar file should be loadable" );
         const auto additional = geode::well_additional_files( filename );
-        Exception::test( additional.optional_files.size() == 2
-                             && !additional.has_additional_files(),
-            "The survey and intervals files should be found" );
+        Exception::test( additional.optional_files.size() == 3
+                             && !additional.optional_files[0].is_missing
+                             && !additional.optional_files[1].is_missing
+                             && additional.optional_files[2].is_missing,
+            "The survey and intervals files should be found, the markers "
+            "file is optional and missing" );
         const auto wells = geode::load_well( filename );
         Exception::test( wells.size() == 3, "Wrong number of Wells" );
 
@@ -353,6 +371,91 @@ namespace
             { "", "Clay", "" } );
     }
 
+    // Synthetic example of issue #223: W1 has intervals and 3 markers, W2 only
+    // a marker, W3 one interval. No survey: the holes are vertical.
+    void test_markers()
+    {
+        const auto filename =
+            absl::StrCat( geode::DATA_PATH, "issue224_collars.csv" );
+        const auto additional = geode::well_additional_files( filename );
+        Exception::test( additional.optional_files.size() == 3
+                             && additional.optional_files[0].is_missing
+                             && !additional.optional_files[1].is_missing
+                             && !additional.optional_files[2].is_missing,
+            "The intervals and markers files should be found, not the "
+            "survey" );
+        const auto wells = geode::load_well( filename );
+        Exception::test( wells.size() == 3, "Wrong number of Wells" );
+
+        const auto& well1 = well_named( wells, "W1" );
+        Exception::test( well1.nb_horizons() == 3, "W1 needs 3 Horizons" );
+        Exception::test( well1.nb_stratigraphic_units() == 4,
+            "W1 needs 4 StratigraphicUnits" );
+        Exception::test( well1.nb_corners() == 5, "W1 needs 5 Corners" );
+        for( const auto& marker :
+            std::vector< std::pair< std::string, double > >{
+                { "base_A", 8.1 }, { "base_B", 13.8 }, { "base_C", 68.8 } } )
+        {
+            const auto& horizon = horizon_named( well1, marker.first );
+            geode::index_t nb_corners{ 0 };
+            for( const auto& corner : well1.horizon_items( horizon ) )
+            {
+                nb_corners++;
+                const auto& mesh = corner.mesh();
+                Exception::test( mesh.point( 0 ).value( 0 ) == marker.second,
+                    "Wrong abscissa of ", marker.first );
+                check_point( position( mesh, 0 ),
+                    { { 1000., 2000., 3756. - marker.second } }, marker.first );
+            }
+            Exception::test(
+                nb_corners == 1, "Wrong number of Corners in ", marker.first );
+        }
+        for( const auto* unit : { "A", "B", "C", "D" } )
+        {
+            unit_named( well1, unit );
+        }
+        check_lines( well1,
+            { { 0., 8.1 }, { 8.1, 13.8 }, { 13.8, 68.8 }, { 68.8, 128. } },
+            { "A", "B", "C", "D" } );
+
+        const auto& well2 = well_named( wells, "W2" );
+        Exception::test( well2.nb_horizons() == 1
+                             && well2.nb_stratigraphic_units() == 0
+                             && well2.nb_corners() == 3,
+            "Wrong structure of W2" );
+        const auto& base_c = horizon_named( well2, "base_C" );
+        for( const auto& corner : well2.horizon_items( base_c ) )
+        {
+            Exception::test( corner.mesh().point( 0 ).value( 0 ) == 77.5,
+                "Wrong abscissa of base_C in W2" );
+            check_point( position( corner.mesh(), 0 ),
+                { { 3500., 1800., 3756. - 77.5 } }, "base_C in W2" );
+        }
+        check_lines( well2, { { 0., 77.5 }, { 77.5, 200. } }, { "", "" } );
+
+        const auto& well3 = well_named( wells, "W3" );
+        Exception::test(
+            well3.nb_horizons() == 0 && well3.nb_stratigraphic_units() == 1,
+            "Wrong structure of W3" );
+        unit_named( well3, "D" );
+        check_lines( well3, { { 0., 358. } }, { "D" } );
+    }
+
+    void test_markers_skipped()
+    {
+        write_file( "skipped.csv", "HOLEID,X,Y,Z,TD\nA,0,0,10,20\n" );
+        write_file( "skipped_markers.csv",
+            "HOLEID,DEPTH,SURFACE\nA,5,top_a\nA,25,too_deep\n"
+            "Z,5,unknown_hole\nA,5,top_b\n" );
+        const auto wells = geode::load_well( "skipped.csv" );
+        Exception::test( wells.size() == 1, "Wrong number of Wells" );
+        const auto& well = wells.front();
+        Exception::test( well.nb_horizons() == 2 && well.nb_corners() == 3,
+            "Only the valid markers should be read, sharing a Corner" );
+        horizon_named( well, "top_a" );
+        horizon_named( well, "top_b" );
+    }
+
     void test_not_loadable()
     {
         Exception::test(
@@ -382,6 +485,8 @@ int main()
         test_variants();
         test_curved_hole();
         test_curved_hole_corner_at_measured_depth();
+        test_markers();
+        test_markers_skipped();
         test_not_loadable();
 
         geode::Logger::info( "[TEST SUCCESS]" );
