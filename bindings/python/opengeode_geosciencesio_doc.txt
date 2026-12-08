@@ -32,6 +32,9 @@ Formats (extensions) by type
 - Models: StructuralModel reads and writes ml and lso; Section reads shp and
   shz; BRep writes ml and fem; HorizonsStack2D and HorizonsStack3D read the
   Skua xml.
+- Wells: Well (an OpenGeode-Geosciences type) reads wl, dat, dev, txt (point
+  trajectories or Petrel well heads), csv (drillholes), json (drillholes) and
+  las; geosciences.load_well returns the list of the Wells of a file.
 - Simulation: a checker registered as "geos" in SimulationCheckerFactory
   verifies that a PhysicalProblem has what the GEOS simulator needs.
 
@@ -48,6 +51,16 @@ Loading and saving
 A file that cannot be read raises opengeode.OpenGeodeDataError (an
 OpenGeodeError, which is a RuntimeError). opengeode.is_loadable(cls, filename)
 tells beforehand how likely the file can be loaded (a Percentage).
+
+Well tops
+=========
+
+A Petrel well tops file is not a Well format of its own: apply it to the Wells
+already loaded with apply_petrel_well_tops. The Wells of the list are consumed
+(use the returned list, in the same order):
+
+    wells = opengeode_geosciences.load_well("well_heads.txt")
+    wells = opengeode_geosciencesio.apply_petrel_well_tops(wells, "tops.txt")
 
 GEOS export
 ===========

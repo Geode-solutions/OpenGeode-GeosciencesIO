@@ -22,15 +22,19 @@
  */
 
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <geode/bindings/python/common.hpp>
 
 #include <geode/mesh/core/point_set.hpp>
 
 #include <geode/geosciences/explicit/representation/core/structural_model.hpp>
+#include <geode/geosciences/explicit/representation/core/well.hpp>
 #include <geode/geosciences/simulation/core/physical_problem.hpp>
 
 #include <geode/geosciences_io/model/helpers/brep_geos_export.hpp>
+#include <geode/geosciences_io/model/helpers/petrel_well_tops.hpp>
 #include <geode/geosciences_io/model/helpers/structural_model_geos_export.hpp>
 
 #include <pybind11/pybind11.h>
@@ -76,8 +80,9 @@ PYBIND11_MODULE( opengeode_geosciencesio_py_model, module )
         "OpenGeode-GeosciencesIO model formats: registers in the OpenGeode "
         "factories the readers and writers of StructuralModel (Gocad ML and "
         "LSO), the Shapefile reader of Section, the Gocad ML and FEM writers "
-        "of BRep, the Skua reader of HorizonsStack and the GEOS simulation "
-        "checker, and binds the GEOS exporters of BRep and StructuralModel";
+        "of BRep, the Skua reader of HorizonsStack, the Well readers and the "
+        "GEOS simulation checker, and binds apply_petrel_well_tops and the "
+        "GEOS exporters of BRep and StructuralModel";
     geode::import_binding_dependency( module, "opengeode" );
     geode::import_binding_dependency( module, "opengeode_io" );
     geode::import_binding_dependency( module, "opengeode_geosciences" );
@@ -86,7 +91,8 @@ PYBIND11_MODULE( opengeode_geosciencesio_py_model, module )
         "Initialization of the OpenGeode-GeosciencesIO model library" )
         .def_static( "initialize",
             &geode::OpenGeodeGeosciencesIOModelLibrary::initialize,
-            "Register the model readers and writers, and the GEOS "
+            "Register the model readers and writers (Well readers included), "
+            "and the GEOS "
             "simulation checker, in the OpenGeode factories; also "
             "initializes the OpenGeode-Geosciences explicit, implicit and "
             "simulation libraries and the OpenGeode-GeosciencesIO and "
@@ -98,5 +104,42 @@ PYBIND11_MODULE( opengeode_geosciencesio_py_model, module )
         geode::StructuralModel >( module, "StructuralModelGeosExporter",
         "Export of a StructuralModel (its blocks) as a GEOS simulation "
         "input" );
+    module.def(
+        "apply_petrel_well_tops",
+        []( const pybind11::list& wells, std::string_view filename ) {
+            // Well is move-only: move the Wells out of the Python objects
+            // with the GIL held, then release it for the file reading
+            std::vector< geode::Well > moved;
+            moved.reserve( wells.size() );
+            for( const auto& well : wells )
+            {
+                moved.push_back( std::move( well.cast< geode::Well& >() ) );
+            }
+            std::vector< geode::Well > result;
+            {
+                const pybind11::gil_scoped_release release;
+                result = geode::apply_petrel_well_tops(
+                    std::move( moved ), filename );
+            }
+            pybind11::list output;
+            for( auto& well : result )
+            {
+                output.append( pybind11::cast( std::move( well ) ) );
+            }
+            return output;
+        },
+        pybind11::arg( "wells" ), pybind11::arg( "filename" ),
+        "Apply a Petrel well tops file (BEGIN HEADER ... END HEADER with at "
+        "least the columns Well, Surface and MD) to the Wells: each top is "
+        "matched by name with the Well of its Well column and becomes a "
+        "Corner at its measured depth in a Horizon named after the Surface "
+        "(created if needed). Tops of unknown Wells, without a valid "
+        "measured depth or outside the abscissa range of their Well are "
+        "skipped with a warning. The Wells with tops are rebuilt (name, "
+        "logs, geographic CRS, Horizons and StratigraphicUnits are kept). "
+        "The Wells of the list are consumed (moved from, so the Python "
+        "objects of the argument must not be used afterwards): use the "
+        "returned list, which has the Wells in the input order. Raise an "
+        "error if the file cannot be read." );
     geode::document_missing_constructors( module );
 }
