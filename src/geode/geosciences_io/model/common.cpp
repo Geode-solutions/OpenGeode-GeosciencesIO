@@ -39,6 +39,7 @@
 #include <geode/geosciences_io/mesh/common.hpp>
 
 #include <geode/geosciences_io/model/internal/brep_fem_output.hpp>
+#include <geode/geosciences_io/model/internal/curve_well_input.hpp>
 #include <geode/geosciences_io/model/internal/geos_simulation_checker.hpp>
 #include <geode/geosciences_io/model/internal/horizons_stack_skua_input.hpp>
 #include <geode/geosciences_io/model/internal/lso_input.hpp>
@@ -85,6 +86,15 @@ namespace
         geode::WellInputFactory::register_creator<
             geode::internal::WLWellInput >(
             geode::internal::WLWellInput::extension().data() );
+        geode::WellInputFactory::register_creator<
+            geode::internal::WellDatWellInput >(
+            geode::internal::WellDatWellInput::extension().data() );
+        geode::WellInputFactory::register_creator<
+            geode::internal::WellDevWellInput >(
+            geode::internal::WellDevWellInput::extension().data() );
+        geode::WellInputFactory::register_creator<
+            geode::internal::WellTxtWellInput >(
+            geode::internal::WellTxtWellInput::extension().data() );
     }
 
     void register_brep_output()

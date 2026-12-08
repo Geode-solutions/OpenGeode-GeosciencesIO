@@ -48,6 +48,7 @@ add_geode_library(
         "wl_common.cpp"
         "wl_input.cpp"
         "well_dat_input.cpp"
+        "well_dev_common.cpp"
         "well_dev_input.cpp"
         "well_txt_input.cpp"
     PUBLIC_HEADERS
@@ -77,6 +78,7 @@ add_geode_library(
         "internal/vs_output.hpp"
         "internal/well_input.hpp"
         "internal/well_dat_input.hpp"
+        "internal/well_dev_common.hpp"
         "internal/well_dev_input.hpp"
         "internal/well_txt_input.hpp"
         "internal/wl_common.hpp"
