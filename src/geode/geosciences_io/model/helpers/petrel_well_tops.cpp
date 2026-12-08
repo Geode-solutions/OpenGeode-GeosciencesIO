@@ -201,11 +201,12 @@ namespace
         return curve;
     }
 
-    void add_corner_abscissa(
-        double abscissa, double length, std::vector< double >& abscissas )
+    void add_corner_abscissa( double abscissa,
+        absl::Span< const Sample > samples,
+        std::vector< double >& abscissas )
     {
-        if( abscissa > geode::GLOBAL_EPSILON
-            && abscissa < length - geode::GLOBAL_EPSILON
+        if( abscissa > samples.front().abscissa + geode::GLOBAL_EPSILON
+            && abscissa < samples.back().abscissa - geode::GLOBAL_EPSILON
             && absl::c_none_of(
                 abscissas,
                 [abscissa]( double other ) {
@@ -218,43 +219,19 @@ namespace
     }
 
     /*!
-     * Abscissa of a measured depth: interpolated on the MD log of the Well
-     * when there is one, else the measured depth is the abscissa.
+     * The measured depth is the abscissa of the Well.
      */
     std::optional< double > abscissa_at_depth(
-        absl::Span< const Sample > samples,
-        absl::Span< const std::string > log_names,
-        double depth )
+        absl::Span< const Sample > samples, double depth )
     {
-        const auto md_log = absl::c_find( log_names, "MD" );
-        if( md_log == log_names.end() )
+        const auto first = samples.front().abscissa;
+        const auto last = samples.back().abscissa;
+        if( depth < first - geode::GLOBAL_EPSILON
+            || depth > last + geode::GLOBAL_EPSILON )
         {
-            if( depth < -geode::GLOBAL_EPSILON
-                || depth > samples.back().abscissa + geode::GLOBAL_EPSILON )
-            {
-                return std::nullopt;
-            }
-            return std::clamp( depth, 0., samples.back().abscissa );
+            return std::nullopt;
         }
-        const auto log_id =
-            static_cast< geode::index_t >( md_log - log_names.begin() );
-        for( const auto sample : geode::Range{ 1, samples.size() } )
-        {
-            const auto start = samples[sample - 1].logs[log_id];
-            const auto end = samples[sample].logs[log_id];
-            if( depth >= start - geode::GLOBAL_EPSILON
-                && depth <= end + geode::GLOBAL_EPSILON
-                && end - start > geode::GLOBAL_EPSILON )
-            {
-                const auto ratio =
-                    std::clamp( ( depth - start ) / ( end - start ), 0., 1. );
-                return samples[sample - 1].abscissa
-                       + ratio
-                             * ( samples[sample].abscissa
-                                 - samples[sample - 1].abscissa );
-            }
-        }
-        return std::nullopt;
+        return std::clamp( depth, first, last );
     }
 
     std::string name_of( const geode::Well& well )
@@ -282,12 +259,10 @@ namespace
         const auto log_names = double_attribute_names(
             first_line.mesh().vertex_attribute_manager() );
         const auto samples = trajectory_samples( well, log_names );
-        const auto length = samples.back().abscissa;
         std::vector< std::pair< std::string, double > > new_markers;
         for( const auto& top : tops )
         {
-            const auto abscissa =
-                abscissa_at_depth( samples, log_names, top.depth );
+            const auto abscissa = abscissa_at_depth( samples, top.depth );
             if( abscissa )
             {
                 new_markers.emplace_back( top.surface, abscissa.value() );
@@ -327,16 +302,22 @@ namespace
         for( const auto& corner : well.corners() )
         {
             add_corner_abscissa(
-                abscissa_of( corner ), length, corner_abscissas );
+                abscissa_of( corner ), samples, corner_abscissas );
         }
         for( const auto& [surface, abscissa] : new_markers )
         {
             markers.emplace_back( surface, abscissa );
-            add_corner_abscissa( abscissa, length, corner_abscissas );
+            add_corner_abscissa( abscissa, samples, corner_abscissas );
         }
 
+        std::vector< double > sample_abscissas;
+        sample_abscissas.reserve( samples.size() );
+        for( const auto& sample : samples )
+        {
+            sample_abscissas.push_back( sample.abscissa );
+        }
         geode::Well rebuilt{ geode::convert_curve_into_wire(
-            *curve, corner_abscissas ) };
+            *curve, corner_abscissas, sample_abscissas ) };
         geode::WellBuilder builder{ rebuilt };
         if( well.name() )
         {

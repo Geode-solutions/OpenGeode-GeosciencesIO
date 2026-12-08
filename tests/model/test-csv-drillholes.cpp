@@ -30,10 +30,12 @@
 #include <string>
 #include <vector>
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <geode/basic/assert.hpp>
 #include <geode/basic/logger.hpp>
+#include <geode/basic/range.hpp>
 #include <geode/basic/types.hpp>
 
 #include <geode/geometry/point.hpp>
@@ -43,6 +45,7 @@
 #include <geode/mesh/core/edged_curve.hpp>
 #include <geode/mesh/core/point_set.hpp>
 
+#include <geode/model/helpers/convert_to_wire.hpp>
 #include <geode/model/mixin/core/corner.hpp>
 #include <geode/model/mixin/core/line.hpp>
 
@@ -292,21 +295,62 @@ namespace
         const geode::Point3D collar{ { 10., 20., 100. } };
         const auto points =
             geode::internal::desurvey( collar, stations, depths );
-        // Chord of the half arc: 2 R sin(pi / 8) with R = 40 / pi
-        const auto abscissa = 2. * ( 40. / M_PI ) * std::sin( M_PI / 8. );
-        Exception::test( abscissa < 10. - geode::GLOBAL_EPSILON,
+        // Chord of the half arc: 2 R sin(pi / 8) with R = 40 / pi, shorter
+        // than the measured depth
+        const auto chord = 2. * ( 40. / M_PI ) * std::sin( M_PI / 8. );
+        Exception::test( chord < 10. - geode::GLOBAL_EPSILON,
             "The polyline length should be shorter than the depth" );
         const auto lines = sorted_lines( well );
         Exception::test( lines.size() == 2, "Wrong number of Lines" );
         const auto& first = lines.front()->mesh();
         const auto end = first.nb_vertices() - 1;
-        Exception::test( std::fabs( first.point( end ).value( 0 ) - abscissa )
-                             < geode::GLOBAL_EPSILON,
-            "The Corner abscissa should be the polyline length" );
+        Exception::test( first.point( end ).value( 0 ) == 10.,
+            "The Line end abscissa should be the measured depth" );
+        const auto& last = lines.back()->mesh();
+        Exception::test( last.point( last.nb_vertices() - 1 ).value( 0 ) == 30.,
+            "The Well end abscissa should be its measured depth" );
         check_point( position( first, end ),
             { { points[1].value( 0 ), points[1].value( 1 ),
                 points[1].value( 2 ) } },
             "Corner mid-arc" );
+    }
+
+    void test_curved_hole_corner_at_measured_depth()
+    {
+        // Same quarter of circle; the interval boundaries 5 and 15 are on the
+        // arc, given in measured depth
+        write_file( "curved_md.csv", "HOLEID,X,Y,Z,DEPTH\nM,10,20,100,30\n" );
+        write_file( "curved_md_survey.csv",
+            "HOLEID,DEPTH,INCL,AZIMUTH\nM,0,0,0\nM,20,90,0\n" );
+        write_file(
+            "curved_md_intervals.csv", "HOLEID,FROM,TO,LITHO\nM,5,15,Clay\n" );
+        const auto wells = geode::load_well( "curved_md.csv" );
+        Exception::test( wells.size() == 1, "Wrong number of Wells" );
+        const auto& well = wells.front();
+        std::vector< double > corner_abscissas;
+        for( const auto& corner : well.corners() )
+        {
+            corner_abscissas.push_back( corner.mesh().point( 0 ).value( 0 ) );
+        }
+        absl::c_sort( corner_abscissas );
+        Exception::test(
+            corner_abscissas == std::vector< double >{ 0., 5., 15., 30. },
+            "The Corner abscissas should be the measured depths exactly" );
+        const std::vector< geode::internal::SurveyStation > stations{
+            { 0., 0., 0. }, { 20., 90., 0. }
+        };
+        const std::vector< double > depths{ 5., 15. };
+        const auto points = geode::internal::desurvey(
+            geode::Point3D{ { 10., 20., 100. } }, stations, depths );
+        for( const auto depth_id : geode::Indices{ depths } )
+        {
+            Exception::test(
+                geode::wire_trajectory_point( well, depths[depth_id] )
+                    .inexact_equal( points[depth_id] ),
+                "Wrong 3D point of the Corner at MD ", depths[depth_id] );
+        }
+        check_lines( well, { { 0., 5. }, { 5., 15. }, { 15., 30. } },
+            { "", "Clay", "" } );
     }
 
     void test_not_loadable()
@@ -337,6 +381,7 @@ int main()
         test_collar_survey_intervals();
         test_variants();
         test_curved_hole();
+        test_curved_hole_corner_at_measured_depth();
         test_not_loadable();
 
         geode::Logger::info( "[TEST SUCCESS]" );

@@ -45,7 +45,6 @@
 #include <geode/basic/string.hpp>
 
 #include <geode/geometry/point.hpp>
-#include <geode/geometry/vector.hpp>
 
 #include <geode/mesh/builder/edged_curve_builder.hpp>
 #include <geode/mesh/core/edged_curve.hpp>
@@ -401,20 +400,13 @@ namespace
                 header_.wellhead, stations_, depths );
             auto curve = geode::EdgedCurve3D::create();
             auto curve_builder = geode::EdgedCurveBuilder3D::create( *curve );
-            std::vector< double > abscissas;
             for( const auto point_id : geode::Indices{ points } )
             {
                 curve_builder->create_point( points[point_id] );
-                if( point_id == 0 )
+                if( point_id != 0 )
                 {
-                    abscissas.push_back( 0. );
-                    continue;
+                    curve_builder->create_edge( point_id - 1, point_id );
                 }
-                curve_builder->create_edge( point_id - 1, point_id );
-                abscissas.push_back(
-                    abscissas.back()
-                    + geode::Vector3D{ points[point_id - 1], points[point_id] }
-                        .length() );
             }
             const auto sample_of = [&depths]( double depth ) {
                 return static_cast< geode::index_t >( std::distance(
@@ -427,19 +419,19 @@ namespace
             std::vector< double > corner_abscissas;
             for( const auto& top : tops_ )
             {
-                const auto start = abscissas[sample_of( top.top )];
+                const auto start = depths[sample_of( top.top )];
                 markers.emplace_back( top.name, start );
-                add_corner( start, abscissas.back(), corner_abscissas );
+                add_corner( start, depths.back(), corner_abscissas );
                 if( top.base
                     && top.base.value() > top.top + geode::GLOBAL_EPSILON )
                 {
-                    const auto end = abscissas[sample_of( top.base.value() )];
+                    const auto end = depths[sample_of( top.base.value() )];
                     intervals.push_back( { top.name, start, end } );
-                    add_corner( end, abscissas.back(), corner_abscissas );
+                    add_corner( end, depths.back(), corner_abscissas );
                 }
             }
             geode::Well well{ geode::convert_curve_into_wire(
-                *curve, corner_abscissas ) };
+                *curve, corner_abscissas, depths ) };
             geode::WellBuilder builder{ well };
             builder.set_name( header_.name );
             geode::internal::add_horizons( well, builder, markers );

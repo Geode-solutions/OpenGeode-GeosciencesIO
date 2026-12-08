@@ -186,7 +186,7 @@ namespace
         check_value( line, 1, "EATT", std::nan( "" ) );
     }
 
-    double abscissa_at( const std::vector< geode::Point3D >& points )
+    double polyline_length( const std::vector< geode::Point3D >& points )
     {
         auto length = 0.;
         for( const auto point_id : geode::Range{ 1, points.size() } )
@@ -215,7 +215,7 @@ namespace
             "Wrong structure of the LAS 3.0 Well" );
 
         // Top depths desurveyed with the ~Inclinometry survey, the abscissa
-        // being the polyline length
+        // being the measured depth
         const geode::Point3D collar{ { 0., 0., 0. } };
         const std::vector< geode::internal::SurveyStation > stations{
             { 0., 0., 290. }, { 100., 0., 234. }, { 200., 1.43, 284.86 },
@@ -224,23 +224,21 @@ namespace
         };
         const auto top_points = geode::internal::desurvey( collar, stations,
             std::vector< double >{ 0., 100., 200., 300., 400., 500., 545.5 } );
-        const auto viking_abscissa = abscissa_at( top_points );
         std::optional< std::reference_wrapper< const geode::Line1D > >
             viking_line;
         for( const auto& line : well.lines() )
         {
-            if( std::fabs( line.mesh().point( 0 ).value( 0 ) - viking_abscissa )
-                < geode::GLOBAL_EPSILON )
+            if( line.mesh().point( 0 ).value( 0 ) == 545.5 )
             {
                 viking_line = std::cref( line );
             }
         }
         Exception::test( viking_line.has_value(),
-            "The Viking Corner should be at the polyline length" );
+            "The Viking Corner should be at its measured depth" );
         check_point( position( viking_line->get().mesh(), 0 ),
             top_points.back(), "Viking top" );
-        Exception::test( abscissa_at( top_points ) < 545.5,
-            "The abscissa should be shorter than the depth" );
+        Exception::test( polyline_length( top_points ) < 545.5,
+            "The polyline length should be shorter than the depth" );
 
         for( const auto& name : { "Viking", "Colony", "Basal Quartz" } )
         {

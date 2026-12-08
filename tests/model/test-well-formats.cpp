@@ -98,8 +98,13 @@ namespace
         return length;
     }
 
-    void check_well_formats(
-        std::string_view data_name, std::string_view well_name )
+    /*!
+     * The end abscissa is the measured depth of the last point for the .dev
+     * file (MD column), the length of the polyline otherwise.
+     */
+    void check_well_formats( std::string_view data_name,
+        std::string_view well_name,
+        bool has_measured_depth )
     {
         const auto filename = absl::StrCat( geode::DATA_PATH, data_name );
         const auto wells = geode::load_well( filename );
@@ -130,11 +135,20 @@ namespace
                      && ends[1].inexact_equal( first ) ),
             "The Corners of ", data_name,
             " should be the end points of the curve" );
-        const auto length = curve_length( *curve );
+        auto expected = curve_length( *curve );
+        if( has_measured_depth )
+        {
+            auto& manager = curve->vertex_attribute_manager();
+            expected =
+                manager
+                    .find_attribute< geode::VariableAttribute, double >(
+                        manager.attribute_ids_matching_name( "MD" )->front() )
+                    ->value( curve->nb_vertices() - 1 );
+        }
         geode::OpenGeodeGeosciencesIOModelException::test(
-            std::fabs( end_abscissa( well ) - length ) < TOLERANCE,
+            std::fabs( end_abscissa( well ) - expected ) < TOLERANCE,
             "Wrong end abscissa for ", data_name, ": ", end_abscissa( well ),
-            " instead of ", length );
+            " instead of ", expected );
     }
 
     void check_dev_logs()
@@ -159,6 +173,13 @@ namespace
             curve->vertex_attribute_manager()
                 .find_attribute< geode::VariableAttribute, double >(
                     curve_ids->front() );
+        for( const auto vertex : geode::Range{ line_mesh.nb_vertices() } )
+        {
+            geode::OpenGeodeGeosciencesIOModelException::test(
+                line_mesh.point( vertex ).value( 0 )
+                    == line_md->value( vertex ),
+                "The abscissa of a .dev Well should be its MD" );
+        }
         double max_line_md{ 0 };
         double max_curve_md{ 0 };
         for( const auto vertex : geode::Range{ line_mesh.nb_vertices() } )
@@ -180,9 +201,9 @@ int main()
     try
     {
         geode::OpenGeodeGeosciencesIOModelLibrary::initialize();
-        check_well_formats( "test_well.dat", "test_well" );
-        check_well_formats( "test_well.dev", "TEST" );
-        check_well_formats( "test_well.txt", "test_well" );
+        check_well_formats( "test_well.dat", "test_well", false );
+        check_well_formats( "test_well.dev", "TEST", true );
+        check_well_formats( "test_well.txt", "test_well", false );
         check_dev_logs();
 
         geode::Logger::info( "TEST SUCCESS" );

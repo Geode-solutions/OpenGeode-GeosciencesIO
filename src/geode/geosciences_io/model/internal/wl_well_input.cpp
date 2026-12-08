@@ -172,8 +172,9 @@ namespace
 
     /*!
      * Trajectory polyline sampled at increasing measured depths. The
-     * abscissa is the cumulated 3D length from the first point, as in the
-     * Wire built by convert_curve_into_wire.
+     * abscissa is the measured depth of the PATH lines; when two samples
+     * share a measured depth, it falls back to the cumulated 3D length from
+     * the first point.
      */
     class Trajectory
     {
@@ -198,15 +199,43 @@ namespace
                 } );
             for( const auto& [depth, point] : samples )
             {
-                abscissas_.push_back(
-                    depths_.empty()
-                        ? 0.
-                        : abscissas_.back()
-                              + geode::Vector3D{ points_.back(), point }
-                                  .length() );
                 depths_.push_back( depth );
                 points_.push_back( point );
             }
+            is_measured_depth_ = absl::c_adjacent_find( depths_,
+                                     []( double depth0, double depth1 ) {
+                                         return depth1 <= depth0;
+                                     } )
+                                 == depths_.end();
+            if( is_measured_depth_ )
+            {
+                abscissas_ = depths_;
+                return;
+            }
+            geode::Logger::warning( "[WLWellInput] Well ",
+                data.trajectory.name.value_or( "" ),
+                ": several trajectory samples share a measured depth, the "
+                "abscissa is the length of the trajectory polyline" );
+            for( const auto point_id : geode::Indices{ points_ } )
+            {
+                abscissas_.push_back(
+                    point_id == 0
+                        ? 0.
+                        : abscissas_.back()
+                              + geode::Vector3D{ points_[point_id - 1],
+                                  points_[point_id] }
+                                  .length() );
+            }
+        }
+
+        [[nodiscard]] bool is_measured_depth() const
+        {
+            return is_measured_depth_;
+        }
+
+        [[nodiscard]] const std::vector< double >& abscissas() const
+        {
+            return abscissas_;
         }
 
         [[nodiscard]] const std::vector< double >& depths() const
@@ -226,11 +255,6 @@ namespace
                    && depth <= depths_.back() + geode::GLOBAL_EPSILON;
         }
 
-        [[nodiscard]] double length() const
-        {
-            return abscissas_.back();
-        }
-
         /*!
          * Index of the sample at the given depth.
          */
@@ -248,8 +272,15 @@ namespace
             return std::nullopt;
         }
 
+        /*!
+         * Abscissa of a measured depth inside the trajectory.
+         */
         [[nodiscard]] double abscissa( double depth ) const
         {
+            if( is_measured_depth_ )
+            {
+                return std::clamp( depth, depths_.front(), depths_.back() );
+            }
             if( const auto sample_id = sample( depth ) )
             {
                 return abscissas_[sample_id.value()];
@@ -258,11 +289,11 @@ namespace
                 depths_.begin(), absl::c_upper_bound( depths_, depth ) ) );
             if( next == 0 )
             {
-                return 0.;
+                return abscissas_.front();
             }
             if( next == depths_.size() )
             {
-                return length();
+                return abscissas_.back();
             }
             const auto ratio = ( depth - depths_[next - 1] )
                                / ( depths_[next] - depths_[next - 1] );
@@ -335,6 +366,7 @@ namespace
         std::vector< double > depths_;
         std::vector< double > abscissas_;
         std::vector< geode::Point3D > points_;
+        bool is_measured_depth_{ false };
     };
 
     class WLWellBuilder
@@ -360,8 +392,12 @@ namespace
                 corner_abscissas.push_back( zone.second.first );
                 corner_abscissas.push_back( zone.second.second );
             }
-            geode::Well well{ geode::convert_curve_into_wire(
-                *curve, corner_abscissas ) };
+            geode::Well well{
+                trajectory_.is_measured_depth()
+                    ? geode::convert_curve_into_wire(
+                          *curve, corner_abscissas, trajectory_.abscissas() )
+                    : geode::convert_curve_into_wire( *curve, corner_abscissas )
+            };
             geode::WellBuilder builder{ well };
             if( data_.trajectory.name )
             {
@@ -417,8 +453,7 @@ namespace
                     " is outside of the Well trajectory, ignored" );
                 return std::nullopt;
             }
-            return std::clamp(
-                trajectory_.abscissa( depth ), 0., trajectory_.length() );
+            return trajectory_.abscissa( depth );
         }
 
         [[nodiscard]] std::vector< std::pair< std::string, double > >

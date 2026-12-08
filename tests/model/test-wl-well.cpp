@@ -58,7 +58,8 @@
 namespace
 {
     // Measured depth of well_a vertices: 0, 10, 20, 30, 40; each segment has a
-    // 3D length of 5, so the abscissa is half of the measured depth.
+    // 3D length of 5, but the abscissa is the measured depth of the PATH
+    // lines, not the 3D length.
     constexpr double TOLERANCE = 1e-9;
 
     void check_near( double value, double answer, std::string_view what )
@@ -177,13 +178,13 @@ namespace
     {
         geode::OpenGeodeGeosciencesIOModelException::test(
             well.name() == "well_a", "Wrong name of the first Well" );
-        // Corners: well ends (0, 20) and markers/zones at md 10 and 25
-        // (abscissa 5 and 12.5)
+        // Corners: well ends (md 0, 40) and markers/zones at md 10 and 25,
+        // the abscissa being the measured depth of the PATH lines
         const auto corners = sorted_corners( well );
         geode::OpenGeodeGeosciencesIOModelException::test(
             corners.size() == 4, "Wrong number of Corners in well_a" );
-        check_near( corners[1]->mesh().point( 0 ).value( 0 ), 5., "Corner" );
-        check_near( corners[2]->mesh().point( 0 ).value( 0 ), 12.5, "Corner" );
+        check_near( corners[1]->mesh().point( 0 ).value( 0 ), 10., "Corner" );
+        check_near( corners[2]->mesh().point( 0 ).value( 0 ), 25., "Corner" );
         const auto lines = sorted_lines( well );
         geode::OpenGeodeGeosciencesIOModelException::test(
             lines.size() == 3, "Wrong number of Lines in well_a" );
@@ -214,30 +215,30 @@ namespace
         check_position(
             corners[0]->mesh(), 0., geode::Point3D{ { 100, 200, 0 } } );
         check_position(
-            corners[1]->mesh(), 5., geode::Point3D{ { 103, 200, 4 } } );
+            corners[1]->mesh(), 10., geode::Point3D{ { 103, 200, 4 } } );
         check_position(
-            corners[2]->mesh(), 12.5, geode::Point3D{ { 107.5, 200, 10 } } );
+            corners[2]->mesh(), 25., geode::Point3D{ { 107.5, 200, 10 } } );
         check_position(
-            corners[3]->mesh(), 20., geode::Point3D{ { 112, 200, 16 } } );
-        // vertex inserted at the log depth md 15 (abscissa 7.5)
+            corners[3]->mesh(), 40., geode::Point3D{ { 112, 200, 16 } } );
+        // vertex inserted at the log depth md 15
         check_position(
-            lines[1]->mesh(), 7.5, geode::Point3D{ { 104.5, 200, 6 } } );
+            lines[1]->mesh(), 15., geode::Point3D{ { 104.5, 200, 6 } } );
 
         // logs
         check_near( log_value( corners[0]->mesh(), "GR", 0. ), 1., "GR" );
-        check_near( log_value( lines[1]->mesh(), "GR", 7.5 ), 2.5, "GR" );
-        check_near( log_value( corners[3]->mesh(), "GR", 20. ), 4., "GR" );
-        check_near( log_value( corners[1]->mesh(), "RHOB", 5. ), 3., "RHOB" );
-        // Corner inserted by the marker at md 25 (abscissa 12.5), halfway
+        check_near( log_value( lines[1]->mesh(), "GR", 15. ), 2.5, "GR" );
+        check_near( log_value( corners[3]->mesh(), "GR", 40. ), 4., "GR" );
+        check_near( log_value( corners[1]->mesh(), "RHOB", 10. ), 3., "RHOB" );
+        // Corner inserted by the marker at md 25, halfway
         // between the samples GR(md 20)=2.8 and GR(md 30)=3.2: GR is
         // interpolated, RHOB (no neighbouring value) stays NaN.
-        check_near( log_value( corners[2]->mesh(), "GR", 12.5 ), 3., "GR" );
+        check_near( log_value( corners[2]->mesh(), "GR", 25. ), 3., "GR" );
         geode::OpenGeodeGeosciencesIOModelException::test(
-            std::isnan( log_value( corners[2]->mesh(), "RHOB", 12.5 ) ),
+            std::isnan( log_value( corners[2]->mesh(), "RHOB", 25. ) ),
             "RHOB should stay NaN at the inserted Corner" );
-        check_near( log_value( corners[3]->mesh(), "GR", 20. ), 4., "GR" );
+        check_near( log_value( corners[3]->mesh(), "GR", 40. ), 4., "GR" );
         geode::OpenGeodeGeosciencesIOModelException::test(
-            std::isnan( log_value( lines[0]->mesh(), "GR", 5. ) ),
+            std::isnan( log_value( lines[0]->mesh(), "GR", 10. ) ),
             "Unknown log values should be NaN" );
     }
 

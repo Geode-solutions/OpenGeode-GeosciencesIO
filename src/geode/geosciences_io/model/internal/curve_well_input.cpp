@@ -24,8 +24,12 @@
 #include <geode/geosciences_io/model/internal/curve_well_input.hpp>
 
 #include <fstream>
+#include <typeinfo>
+#include <vector>
 
+#include <geode/basic/attribute_manager.hpp>
 #include <geode/basic/file.hpp>
+#include <geode/basic/range.hpp>
 #include <geode/basic/string.hpp>
 
 #include <geode/mesh/core/edged_curve.hpp>
@@ -43,11 +47,38 @@
 
 namespace
 {
+    /*!
+     * The abscissa along the Well is the measured depth when the curve has a
+     * double "MD" vertex attribute (.dev files), else the length of the
+     * polyline.
+     */
+    geode::Wire curve_into_wire( const geode::EdgedCurve3D& curve )
+    {
+        const auto& manager = curve.vertex_attribute_manager();
+        const auto md_ids = manager.attribute_ids_matching_name( "MD" );
+        if( md_ids && md_ids->size() == 1
+            && manager.attribute_type( md_ids->front() )
+                   == typeid( double ).name() )
+        {
+            const auto md_attribute =
+                manager.find_read_only_attribute< double >( md_ids->front() );
+            std::vector< double > measured_depths;
+            measured_depths.reserve( curve.nb_vertices() );
+            for( const auto vertex : geode::Range{ curve.nb_vertices() } )
+            {
+                measured_depths.push_back( md_attribute->value( vertex ) );
+            }
+            return geode::convert_curve_into_wire(
+                curve, absl::Span< const geode::index_t >{}, measured_depths );
+        }
+        return geode::convert_curve_into_wire(
+            curve, absl::Span< const geode::index_t >{} );
+    }
+
     std::vector< geode::Well > curve_into_wells(
         const geode::EdgedCurve3D& curve )
     {
-        geode::Well well{ geode::convert_curve_into_wire(
-            curve, std::vector< geode::index_t >{} ) };
+        geode::Well well{ curve_into_wire( curve ) };
         if( curve.name() )
         {
             geode::WellBuilder{ well }.set_name( curve.name().value() );

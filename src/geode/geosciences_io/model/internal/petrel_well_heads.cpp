@@ -23,6 +23,8 @@
 
 #include <geode/geosciences_io/model/internal/petrel_well_heads.hpp>
 
+#include <array>
+
 #include <geode/basic/logger.hpp>
 
 #include <geode/geometry/point.hpp>
@@ -82,8 +84,9 @@ namespace
         builder->create_point( geode::Point3D{
             { head.value( 0 ), head.value( 1 ), head.value( 2 ) - depth } } );
         builder->create_edge( 0, 1 );
+        const std::array< double, 2 > measured_depths{ 0., depth };
         geode::Well well{ geode::convert_curve_into_wire(
-            *curve, std::vector< geode::index_t >{} ) };
+            *curve, absl::Span< const geode::index_t >{}, measured_depths ) };
         geode::WellBuilder{ well }.set_name( name );
         return well;
     }

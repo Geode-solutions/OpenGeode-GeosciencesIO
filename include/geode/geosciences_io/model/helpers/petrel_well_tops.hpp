@@ -40,13 +40,12 @@ namespace geode
      * least the columns Well, Surface and MD) to Wells.
      * Each top is matched by name with the Well of its Well column: the Well
      * gets a Corner at the measured depth of the top, in a Horizon named
-     * after the Surface (created if needed). The measured depth is located on
-     * the Well through its "MD" log when it has one (.dev files), else it is
-     * taken as the abscissa (Wells from Petrel well heads, vertical).
-     * Wells desurveyed from LAS or CSV files have no MD log and an abscissa
-     * equal to the polyline length of the desurveyed path, which is a little
-     * shorter than the measured depth on curved holes: their tops land
-     * slightly shallower than their MD.
+     * after the Surface (created if needed). The measured depth of the top is
+     * taken as the abscissa of the Well, which is exact for the Wells read
+     * with their measured depth (.dev, .wl, LAS, CSV drillholes, Petrel well
+     * heads). For a Well whose abscissa is the length of its trajectory
+     * polyline (.dat or .txt points, JSON drillholes), the top is placed at
+     * that length, which is shorter than the measured depth on curved holes.
      * A Well with tops is rebuilt from its trajectory to insert the Corners:
      * its name, logs, geographic CRS, Horizons and StratigraphicUnits are kept.
      * Tops of Wells that are not in the given Wells, without valid measured

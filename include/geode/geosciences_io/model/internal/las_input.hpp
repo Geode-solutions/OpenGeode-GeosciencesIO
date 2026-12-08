@@ -50,8 +50,8 @@ namespace geode::internal
      * tabs or spaces.
      * - Tops (LAS 3 TOPS section): a Horizon named after each top at its top
      * depth and a StratigraphicUnit between the top and the base depths.
-     * The depths of the tops and logs are measured depths, the abscissa along
-     * the Well being the length of the desurveyed polyline.
+     * The depths of the tops and logs are measured depths, which are the
+     * abscissas along the Well.
      */
     class LASInput final : public WellInput
     {

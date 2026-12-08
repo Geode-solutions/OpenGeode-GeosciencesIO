@@ -44,7 +44,6 @@
 #include <geode/basic/string.hpp>
 
 #include <geode/geometry/point.hpp>
-#include <geode/geometry/vector.hpp>
 
 #include <geode/mesh/builder/edged_curve_builder.hpp>
 #include <geode/mesh/core/edged_curve.hpp>
@@ -339,9 +338,7 @@ namespace
         }
 
         /*!
-         * The abscissa along the Well is the length of the desurveyed
-         * polyline up to the depth: it is the measured depth for the straight
-         * parts of the hole and slightly shorter on the curved parts.
+         * The abscissa along the Well is the measured depth.
          */
         std::optional< geode::Well > build_well( const Hole& hole ) const
         {
@@ -358,26 +355,17 @@ namespace
                 geode::internal::desurvey( hole.collar, hole.stations, depths );
             auto curve = geode::EdgedCurve3D::create();
             auto curve_builder = geode::EdgedCurveBuilder3D::create( *curve );
-            std::vector< double > abscissas;
             for( const auto point_id : geode::Indices{ points } )
             {
                 curve_builder->create_point( points[point_id] );
-                if( point_id == 0 )
+                if( point_id != 0 )
                 {
-                    abscissas.push_back( 0. );
-                    continue;
+                    curve_builder->create_edge( point_id - 1, point_id );
                 }
-                curve_builder->create_edge( point_id - 1, point_id );
-                abscissas.push_back(
-                    abscissas.back()
-                    + geode::Vector3D{ points[point_id - 1], points[point_id] }
-                        .length() );
             }
-            const auto abscissa_of = [&depths, &abscissas]( double depth ) {
-                const auto depth_it = absl::c_lower_bound(
+            const auto abscissa_of = [&depths]( double depth ) {
+                return *absl::c_lower_bound(
                     depths, depth - geode::GLOBAL_EPSILON );
-                return abscissas[static_cast< geode::index_t >(
-                    std::distance( depths.begin(), depth_it ) )];
             };
             std::vector< geode::internal::AbscissaInterval > intervals;
             std::vector< double > corner_abscissas;
@@ -389,7 +377,7 @@ namespace
                 for( const auto abscissa : { start, end } )
                 {
                     if( abscissa > geode::GLOBAL_EPSILON
-                        && abscissa < abscissas.back() - geode::GLOBAL_EPSILON
+                        && abscissa < depths.back() - geode::GLOBAL_EPSILON
                         && absl::c_none_of(
                             corner_abscissas,
                             [abscissa]( double other ) {
@@ -402,7 +390,7 @@ namespace
                 }
             }
             geode::Well well{ geode::convert_curve_into_wire(
-                *curve, corner_abscissas ) };
+                *curve, corner_abscissas, depths ) };
             geode::WellBuilder builder{ well };
             builder.set_name( hole.name );
             geode::internal::add_stratigraphic_units(

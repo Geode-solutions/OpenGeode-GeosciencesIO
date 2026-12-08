@@ -185,7 +185,7 @@ namespace
         const auto base = horizon_corners( well, "Base Chalk" );
         test( top.size() == 1 && base.size() == 1,
             "One Corner per Horizon in Well A" );
-        test( std::fabs( top.front().abscissa - 500. ) < TOLERANCE,
+        test( top.front().abscissa == 500.,
             "Wrong abscissa of Top Chalk in Well A" );
         test( top.front().position.inexact_equal(
                   geode::Point3D{ { 1000., 2000., -475. } } ),
@@ -251,9 +251,22 @@ namespace
         test( top_abscissa > 0. && top_abscissa < base_abscissa
                   && base_abscissa < length,
             "The Corners of the .dev Well should be in order along it" );
-        test( std::fabs( top_abscissa - 1000. ) < 5.
-                  && std::fabs( base_abscissa - 3000. ) < 15.,
-            "The MD of the tops should be close to their abscissa" );
+        test( top_abscissa == 1000. && base_abscissa == 3000.,
+            "The abscissa of the tops should be their MD" );
+        for( const auto& [name, depth] : { std::pair{ "Top Chalk", 1000. },
+                 std::pair{ "Base Chalk", 3000. } } )
+        {
+            for( const auto& corner :
+                well.horizon_items( find_horizon( well, name ) ) )
+            {
+                auto& manager = corner.mesh().vertex_attribute_manager();
+                const auto md_log =
+                    manager.find_attribute< geode::VariableAttribute, double >(
+                        manager.attribute_ids_matching_name( "MD" )->front() );
+                test( std::fabs( md_log->value( 0 ) - depth ) < TOLERANCE,
+                    "The MD log of the Corner of ", name, " should be its MD" );
+            }
+        }
         test( top.front().position.value( 2 ) < 167.9
                   && top.front().position.value( 2 )
                          > base.front().position.value( 2 ),
