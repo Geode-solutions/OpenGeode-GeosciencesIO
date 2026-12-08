@@ -30,6 +30,8 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <vector>
 
 #include <absl/strings/str_cat.h>
@@ -240,20 +242,44 @@ namespace
         Exception::test( polyline_length( top_points ) < 545.5,
             "The polyline length should be shorter than the depth" );
 
-        for( const auto& name : { "Viking", "Colony", "Basal Quartz" } )
+        // Each top starts a unit down to the next top, or to the base of the
+        // tops at 655 (native abscissa = measured depth)
+        const std::array< std::tuple< std::string_view, double, double >, 3 >
+            units{ { { "Viking", 545.5, 602. }, { "Colony", 602., 615. },
+                { "Basal Quartz", 615., 655. } } };
+        for( const auto& [name, start, end] : units )
         {
-            auto found = false;
+            auto horizon_found = false;
             for( const auto& horizon : well.horizons() )
             {
-                found |= horizon.name() == name
-                         && well.nb_items( horizon.id() ) == 1;
+                horizon_found |= horizon.name() == name
+                                 && well.nb_items( horizon.id() ) == 1;
             }
+            Exception::test( horizon_found, "Missing Horizon ", name );
+            geode::index_t nb_named_units{ 0 };
             for( const auto& unit : well.stratigraphic_units() )
             {
-                found &= unit.name() == name ? well.nb_items( unit.id() ) == 1
-                                             : true;
+                if( unit.name() != name )
+                {
+                    continue;
+                }
+                nb_named_units++;
+                Exception::test( well.nb_items( unit.id() ) == 1, "The unit ",
+                    name, " should hold a single Line" );
+                for( const auto& unit_line :
+                    well.stratigraphic_unit_items( unit ) )
+                {
+                    const auto& mesh = unit_line.mesh();
+                    Exception::test(
+                        mesh.point( 0 ).value( 0 ) == start
+                            && mesh.point( mesh.nb_vertices() - 1 ).value( 0 )
+                                   == end,
+                        "The Line of the unit ", name, " should span [", start,
+                        ", ", end, "]" );
+                }
             }
-            Exception::test( found, "Missing Horizon or unit ", name );
+            Exception::test(
+                nb_named_units == 1, "Missing StratigraphicUnit ", name );
         }
 
         // Logs beyond the survey: the Well goes straight down to 1670
@@ -298,6 +324,53 @@ namespace
         check_value( line, 2, "GR", std::nan( "" ) );
         check_value( line, 3, "GR", 7. );
     }
+
+    void test_overlapping_tops()
+    {
+        // Generated: tops A [10, 30], B [20, 40] and C [20, 30] overlap; the
+        // Lines are [0, 10], [10, 20], [20, 30] and [30, 40]
+        {
+            std::ofstream file{ "overlapping_tops.las" };
+            file << "~V\n VERS. 3.0 : \n WRAP. NO : \n DLM . COMMA : \n"
+                    "~W\n STRT.M 0 : \n STOP.M 40 : \n NULL. -9999 : \n"
+                    " WELL. overlap : \n~Log_Definition\n DEPT.M : \n"
+                    " GR.GAPI : \n~Log_Data | Log_Definition\n0,1\n40,2\n"
+                    "~Tops_Definition\n TOPT.M : \n TOPB.M : \n TOPN. : \n"
+                    "~Tops_Data | Tops_Definition\n10,30,A\n20,40,B\n"
+                    "20,30,C\n";
+        }
+        const auto wells = geode::load_well( "overlapping_tops.las" );
+        Exception::test( wells.size() == 1, "Wrong number of Wells" );
+        const auto& well = wells.front();
+        Exception::test( well.nb_lines() == 4, "Wrong number of Lines" );
+        for( const auto& line : well.lines() )
+        {
+            geode::index_t nb_units{ 0 };
+            for( const auto& unit : well.stratigraphic_units() )
+            {
+                if( well.is_stratigraphic_unit_item( line, unit ) )
+                {
+                    nb_units++;
+                }
+            }
+            Exception::test( nb_units <= 1,
+                "A Line should be in at most one StratigraphicUnit" );
+        }
+        Exception::test( well.nb_stratigraphic_units() == 2,
+            "The unit of the top C, without Line left, should not be "
+            "created" );
+        for( const auto& unit : well.stratigraphic_units() )
+        {
+            Exception::test( well.nb_items( unit.id() ) != 0,
+                "A StratigraphicUnit should not be empty" );
+            Exception::test( unit.name() == "A" || unit.name() == "B",
+                "Unexpected StratigraphicUnit ", unit.name().value_or( "" ) );
+            Exception::test(
+                well.nb_items( unit.id() ) == ( unit.name() == "A" ? 2 : 1 ),
+                "Wrong number of Lines in the unit ",
+                unit.name().value_or( "" ) );
+        }
+    }
 } // namespace
 
 int main()
@@ -311,6 +384,7 @@ int main()
         test_las2_wrapped();
         test_las3();
         test_wellhead();
+        test_overlapping_tops();
 
         geode::Logger::info( "[TEST SUCCESS]" );
 

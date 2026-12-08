@@ -55,6 +55,8 @@
 // Fixture well_markers.wl: hand written following the gOcad Well ASCII format
 // (MRKR, ZONE, WLOG/REC), no external source, same licence as the repository.
 // Fixture well_repeated_md.wl: hand written, same licence as the repository.
+// Fixture well_overlapping_zones.wl: hand written, same licence as the
+// repository.
 
 namespace
 {
@@ -305,6 +307,61 @@ namespace
                 "length" );
         }
     }
+
+    /*!
+     * well_overlapping_zones.wl has Lines [0, 10], [10, 20], [20, 30] and
+     * [30, 40]; unit_1 [10, 30] overlaps unit_2 [20, 40] and contains unit_3
+     * [20, 30]. The Line [20, 30] stays in unit_1, unit_2 only gets [30, 40]
+     * and unit_3, with no Line left, is not created.
+     */
+    void check_overlapping_zones()
+    {
+        const auto wells = geode::load_well(
+            absl::StrCat( geode::DATA_PATH, "well_overlapping_zones.wl" ) );
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            wells.size() == 1, "well_overlapping_zones.wl should hold 1 Well" );
+        const auto& well = wells.front();
+        for( const auto& line : well.lines() )
+        {
+            geode::index_t nb_units{ 0 };
+            for( const auto& unit : well.stratigraphic_units() )
+            {
+                if( well.is_stratigraphic_unit_item( line, unit ) )
+                {
+                    nb_units++;
+                }
+            }
+            geode::OpenGeodeGeosciencesIOModelException::test( nb_units <= 1,
+                "A Line should be in at most one StratigraphicUnit" );
+        }
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            well.nb_stratigraphic_units() == 2,
+            "The unit without Line should not be created" );
+        for( const auto& unit : well.stratigraphic_units() )
+        {
+            std::vector< double > starts;
+            for( const auto& line : well.stratigraphic_unit_items( unit ) )
+            {
+                starts.push_back( line.mesh().point( 0 ).value( 0 ) );
+            }
+            std::sort( starts.begin(), starts.end() );
+            geode::OpenGeodeGeosciencesIOModelException::test(
+                !starts.empty(), "A StratigraphicUnit should not be empty" );
+            if( unit.name() == "unit_1" )
+            {
+                geode::OpenGeodeGeosciencesIOModelException::test(
+                    starts == std::vector< double >{ 10., 20. },
+                    "unit_1 should keep the Lines [10, 20] and [20, 30]" );
+            }
+            else
+            {
+                geode::OpenGeodeGeosciencesIOModelException::test(
+                    unit.name() == "unit_2"
+                        && starts == std::vector< double >{ 30. },
+                    "unit_2 should only get the Line [30, 40]" );
+            }
+        }
+    }
 } // namespace
 
 int main()
@@ -320,6 +377,7 @@ int main()
         check_well_a( wells[0] );
         check_well_b( wells[1] );
         check_repeated_measured_depth();
+        check_overlapping_zones();
 
         const auto plain_filename =
             absl::StrCat( geode::DATA_PATH, "2wells.wl" );

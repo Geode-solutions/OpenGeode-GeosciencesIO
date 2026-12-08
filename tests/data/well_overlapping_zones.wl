@@ -1,0 +1,14 @@
+GOCAD Well 1
+HEADER {
+name: well_overlap
+}
+WREF 0 0 0
+PATH 0 0 0 0
+PATH 10 10 0 0
+PATH 20 20 0 0
+PATH 30 30 0 0
+PATH 40 40 0 0
+ZONE unit_1 10 30 1
+ZONE unit_2 20 40 2
+ZONE unit_3 20 30 3
+END

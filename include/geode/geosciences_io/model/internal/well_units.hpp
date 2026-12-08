@@ -108,9 +108,12 @@ namespace geode::internal
 
     /*!
      * Puts in a StratigraphicUnit named after the interval each Line of the
-     * Well lying inside the interval. The StratigraphicUnit is created at the
-     * first interval of a name, the following ones complete it. The interval
-     * ends should be at Corners of the Well.
+     * Well lying inside the interval. The StratigraphicUnit is created when
+     * the first Line of an interval of its name is added (a unit is never
+     * empty), the following intervals of the name complete it. A Line already
+     * in another StratigraphicUnit (overlapping intervals) is skipped with a
+     * warning: a Line is in at most one StratigraphicUnit. The interval ends
+     * should be at Corners of the Well.
      */
     void opengeode_geosciencesio_model_api add_stratigraphic_units(
         const Well& well,
