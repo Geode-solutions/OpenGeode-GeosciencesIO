@@ -85,7 +85,7 @@ namespace geode::internal
         ogs_solver_options();
 
     /// OGS names (materials, wells, fields): non-empty, [A-Za-z0-9_-] only
-    [[nodiscard]] const SimulationNaming& opengeode_geosciencesio_model_api
+    [[nodiscard]] opengeode_geosciencesio_model_api const SimulationNaming&
         ogs_naming();
 
     enum struct OGS_PROCESS
