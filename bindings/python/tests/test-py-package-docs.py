@@ -61,7 +61,7 @@ def check_extensions_of_documentation(documentation):
     listed = {
         opengeode.PointSet3D: (["vs", "omf"], ["vs"]),
         opengeode.EdgedCurve3D: (
-            ["wl", "dat", "txt", "dev", "pl", "omf", "json"],
+            ["wl", "dat", "txt", "dev", "pl", "omf"],
             ["pl"],
         ),
         opengeode.TriangulatedSurface3D: (["ts", "omf"], ["ts"]),

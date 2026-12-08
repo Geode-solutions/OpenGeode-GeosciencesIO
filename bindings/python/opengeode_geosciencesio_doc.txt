@@ -23,8 +23,8 @@ is_saveable, input_extensions, output_extensions) with the new formats.
 Formats (extensions) by type
 ============================
 
-- Meshes, read: PointSet3D (vs, omf), EdgedCurve3D (wl, dat, txt, dev, pl, omf,
-  json), TriangulatedSurface3D (ts, omf), PolygonalSurface3D (dem, tif, tiff,
+- Meshes, read: PointSet3D (vs, omf), EdgedCurve3D (wl, dat, txt, dev, pl, omf),
+  TriangulatedSurface3D (ts, omf), PolygonalSurface3D (dem, tif, tiff,
   omf), HybridSolid3D (grdecl), RegularGrid3D (vo), LightRegularGrid2D (tif,
   tiff) and LightRegularGrid3D (json, omf).
 - Meshes, written: PointSet3D (vs), EdgedCurve3D (pl), TriangulatedSurface3D

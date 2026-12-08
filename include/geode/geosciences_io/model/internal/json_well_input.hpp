@@ -23,26 +23,20 @@
 
 #pragma once
 
-#include <geode/mesh/io/edged_curve_input.hpp>
+#include <geode/geosciences/explicit/representation/io/well_input.hpp>
 
-#include <geode/geosciences_io/mesh/common.hpp>
-
-namespace geode
-{
-    FORWARD_DECLARATION_DIMENSION_CLASS( EdgedCurve );
-    ALIAS_3D( EdgedCurve );
-} // namespace geode
+#include <geode/geosciences_io/model/common.hpp>
 
 namespace geode::internal
 {
     /*!
-     * Loader of the drillholes of a JSON file, one EdgedCurve3D per drillhole.
+     * Loader of the drillholes of a JSON file, one Well per drillhole.
      */
-    class JSONEdgedCurveInput final : public EdgedCurveInput< 3 >
+    class JSONWellInput final : public WellInput
     {
     public:
-        explicit JSONEdgedCurveInput( std::string_view filename )
-            : EdgedCurveInput< 3 >( filename )
+        explicit JSONWellInput( std::string_view filename )
+            : WellInput( filename )
         {
         }
 
@@ -52,8 +46,7 @@ namespace geode::internal
             return EXT;
         }
 
-        std::vector< std::unique_ptr< EdgedCurve3D > > read(
-            const MeshImpl& impl ) final;
+        std::vector< Well > read() final;
 
         AdditionalFiles additional_files() const final
         {

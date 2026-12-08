@@ -91,3 +91,12 @@ add_geode_test(
         OpenGeode-Geosciences::explicit
         ${PROJECT_NAME}::model
 )
+add_geode_test(
+    SOURCE "test-json-well.cpp"
+    DEPENDENCIES
+        OpenGeode::basic
+        OpenGeode::mesh
+        OpenGeode::model
+        OpenGeode-Geosciences::explicit
+        ${PROJECT_NAME}::model
+)

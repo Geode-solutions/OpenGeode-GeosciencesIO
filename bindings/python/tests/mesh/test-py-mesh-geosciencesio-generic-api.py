@@ -65,7 +65,7 @@ def test_extensions():
     check_extensions(opengeode.PointSet3D, ["vs", "omf"], ["vs"])
     check_extensions(
         opengeode.EdgedCurve3D,
-        ["wl", "dat", "txt", "dev", "pl", "omf", "json"],
+        ["wl", "dat", "txt", "dev", "pl", "omf"],
         ["pl"],
     )
     check_extensions(opengeode.TriangulatedSurface3D, ["ts", "omf"], ["ts"])
@@ -177,7 +177,6 @@ def test_load_all():
         (opengeode.EdgedCurve3D, "2plines.pl", [4, 3]),
         (opengeode.EdgedCurve3D, "2wells.wl", [55, 10]),
         (opengeode.EdgedCurve3D, "omf_lines.omf", [3, 2]),
-        (opengeode.EdgedCurve3D, "data.json", [6, 5, 14, 8, 10, 6, 6, 7]),
     ]
     for cls, filename, sizes in cases:
         path = os.path.join(DATA, filename)
