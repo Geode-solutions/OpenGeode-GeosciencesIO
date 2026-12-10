@@ -53,6 +53,7 @@
 #include <geode/geosciences/simulation/builder/physical_problem_builder.hpp>
 #include <geode/geosciences/simulation/core/flow_model.hpp>
 #include <geode/geosciences/simulation/core/fluid.hpp>
+#include <geode/geosciences/simulation/core/heat_source.hpp>
 #include <geode/geosciences/simulation/core/initial_condition.hpp>
 #include <geode/geosciences/simulation/core/material.hpp>
 #include <geode/geosciences/simulation/core/physical_problem.hpp>
@@ -68,6 +69,7 @@
 
 #include <geode/geosciences_io/model/helpers/brep_geos_export.hpp>
 #include <geode/geosciences_io/model/helpers/structural_model_geos_export.hpp>
+#include <geode/geosciences_io/model/internal/geos_simulation_checker.hpp>
 
 #include <absl/strings/str_split.h>
 #include <geode/geometry/bounding_box.hpp>
@@ -685,6 +687,10 @@ void test_spe10_reference()
         "[Test] Wrong number of wells in the SPE10 reference deck" );
 }
 
+void check_export_failure( const geode::BRep& model,
+    const geode::PhysicalProblem& problem,
+    std::string_view keyword );
+
 void test_toy_model_thermal()
 {
     const auto model_filename =
@@ -736,6 +742,11 @@ void test_toy_model_thermal()
             absl::StrContains( deck, pattern ), "[Test] Thermal deck misses ",
             pattern );
     }
+    builder.add_heat_source(
+        { "canister", ( *model.blocks().begin() ).id(), {}, { 1000. } } );
+    check_export_failure( model, problem,
+        "GEOS has no energy source term: heat sources are not supported by "
+        "the GEOS exporter" );
 }
 
 void check_export_failure( const geode::BRep& model,
@@ -1060,6 +1071,56 @@ void test_gravity()
             !absl::StrContains( deck, flow_pattern ),
             "[Test] Gravity deck should not contain ", flow_pattern );
     }
+}
+
+// Warning whose subject is the given one and whose message contains the text
+bool has_warning( const geode::SimulationReport& report,
+    std::string_view subject,
+    std::string_view text )
+{
+    return absl::c_any_of( report.issues(),
+        [&subject, &text]( const geode::SimulationIssue& issue ) {
+            return !issue.is_error() && issue.subject == subject
+                   && absl::StrContains( issue.message, text );
+        } );
+}
+
+// GEOS has no heat source: points given to the exporter are ignored
+void test_ignored_heat_source_points()
+{
+    auto model = elastic_cube();
+    add_roller_displacements( model, true );
+    const auto problem = mechanics_problem( model );
+    const auto report = geode::internal::GeosSimulationChecker{
+        problem, model, geode::internal::GeosExportData{ {}, {}, { "probe" } }
+    }.check();
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        report.is_simulable()
+            && has_warning( report, "Heat source points \"probe\"",
+                "no heat source of the problem has this name" ),
+        "[Test] Points given to a problem without heat source are ignored: ",
+        report.string() );
+    const auto registered =
+        geode::SimulationCheckerFactory::create( "geos", problem, model )
+            ->check();
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        registered.nb_warnings() == 0,
+        "[Test] Heat source points are only checked by the exporter: ",
+        registered.string() );
+    auto with_source = mechanics_problem( model );
+    geode::PhysicalProblemBuilder{ with_source }.add_heat_source(
+        { "canister", ( *model.blocks().begin() ).id(), {}, { 1. } } );
+    const auto refused = geode::internal::GeosSimulationChecker{
+        with_source, model,
+        geode::internal::GeosExportData{ {}, {}, { "canister" } }
+    }.check();
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        !refused.is_simulable()
+            && has_warning( refused, "Heat source \"canister\"",
+                "the points given to the exporter under its name are "
+                "ignored" ),
+        "[Test] Points given to a Block heat source are ignored: ",
+        refused.string() );
 }
 
 void test_tractions()
@@ -2254,6 +2315,7 @@ int main()
         test_registered_checker();
         test_structural_model_regions();
         test_gravity();
+        test_ignored_heat_source_points();
         test_tractions();
         test_initial_stress();
         test_shear_stress_only();

@@ -33,7 +33,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_split.h>
 #include <absl/types/span.h>
 
 #include <geode/basic/range.hpp>
@@ -46,6 +45,7 @@
 
 #include <geode/geosciences/simulation/core/flow_model.hpp>
 #include <geode/geosciences/simulation/core/fluid.hpp>
+#include <geode/geosciences/simulation/core/heat_source.hpp>
 #include <geode/geosciences/simulation/core/initial_condition.hpp>
 #include <geode/geosciences/simulation/core/material.hpp>
 #include <geode/geosciences/simulation/core/physical_problem.hpp>
@@ -56,6 +56,7 @@
 
 #include <geode/geosciences_io/model/internal/geos_deck_context.hpp>
 #include <geode/geosciences_io/model/internal/geos_simulation_rules.hpp>
+#include <geode/geosciences_io/model/internal/simulation_checks.hpp>
 
 namespace
 {
@@ -101,10 +102,23 @@ namespace
         {
         }
 
-        void check_problem(
-            std::optional< absl::Span< const std::string > > well_names )
+        // Wells and heat source points are only checked with the export
+        // data
+        void check_problem( const geode::internal::GeosExportData* export_data )
         {
+            std::optional< absl::Span< const std::string > > well_names;
+            if( export_data != nullptr )
+            {
+                well_names = export_data->well_names;
+            }
             check_solver_options();
+            check_heat_sources();
+            if( export_data != nullptr )
+            {
+                geode::internal::check_heat_source_points(
+                    problem_.heat_sources(), export_data->heat_source_names,
+                    report_ );
+            }
             if( !has_fluid() )
             {
                 return;
@@ -117,7 +131,8 @@ namespace
         }
 
         void check_boundary_conditions(
-            const geode::internal::GeosBoundaryConditions& boundary_conditions )
+            const geode::internal::ModelBoundaryConditions&
+                boundary_conditions )
         {
             if( !has_fluid() )
             {
@@ -151,7 +166,8 @@ namespace
 
     private:
         void check_single_phase_boundary_conditions(
-            const geode::internal::GeosBoundaryConditions& boundary_conditions )
+            const geode::internal::ModelBoundaryConditions&
+                boundary_conditions )
         {
             if( problem_.thermal() && boundary_conditions.has_pressure
                 && !boundary_conditions.has_temperature )
@@ -317,6 +333,16 @@ namespace
             }
         }
 
+        void check_heat_sources()
+        {
+            if( !problem_.heat_sources().empty() )
+            {
+                add_issue( "Heat sources",
+                    "GEOS has no energy source term: heat sources are not "
+                    "supported by the GEOS exporter" );
+            }
+        }
+
         void check_source_terms(
             std::optional< absl::Span< const std::string > > well_names )
         {
@@ -324,17 +350,10 @@ namespace
             {
                 const auto subject =
                     absl::StrCat( "Source term on well \"", source.well, "\"" );
-                if( well_names
-                    && absl::c_find( well_names.value(), source.well )
-                           == well_names->end() )
+                if( well_names )
                 {
-                    geode::SimulationIssue issue{
-                        geode::SIMULATION_ISSUE_SEVERITY::error,
-                        geode::SIMULATION_CHECK_STAGE::simulator, subject,
-                        "the well has no perforations given to the exporter"
-                    };
-                    issue.fix = "add the well perforations to the exporter";
-                    report_.add_issue( std::move( issue ) );
+                    geode::internal::check_source_term_well(
+                        source, well_names.value(), report_ );
                 }
                 if( !is_geos_name(
                         geode::internal::geos_source_term_name( source ) ) )
@@ -354,23 +373,16 @@ namespace
 
         void check_solver_options()
         {
-            const auto& roles = geode::internal::geos_solver_option_roles();
-            for( const auto& [key, value] :
-                problem_.solver_options().options( "geos" ) )
-            {
-                const std::vector< std::string_view > parts =
-                    absl::StrSplit( key, absl::MaxSplits( '/', 1 ) );
-                if( parts.size() != 2 || parts[1].empty()
-                    || !roles.contains( parts[0] ) )
-                {
-                    add_issue( "Solver options", "GEOS solver option \"", key,
-                        R"(" must be "<role>/<attribute>" with a known role)" );
-                }
-            }
+            geode::internal::check_solver_option_keys( problem_,
+                geode::internal::geos_solver_options(),
+                [this]( std::string_view message ) {
+                    add_issue( "Solver options", message );
+                } );
         }
 
         void check_boundary_components(
-            const geode::internal::GeosBoundaryConditions& boundary_conditions )
+            const geode::internal::ModelBoundaryConditions&
+                boundary_conditions )
         {
             std::vector< bool > has_fraction(
                 fluid().components().size(), false );
@@ -481,13 +493,9 @@ namespace geode::internal
         const auto& problem = this->problem();
         const auto& model = this->model();
         report().set_simulator( "GEOS" );
-        std::optional< absl::Span< const std::string > > well_names;
-        if( export_data_ )
-        {
-            well_names = export_data_->well_names;
-        }
         GeosProblemChecker problem_checker{ problem, report() };
-        problem_checker.check_problem( well_names );
+        problem_checker.check_problem(
+            export_data_ ? &export_data_.value() : nullptr );
         check_blocks();
         check_unique_vertices_in_blocks();
         check_regular_grids( model, report() );
@@ -498,15 +506,15 @@ namespace geode::internal
         check_rock_properties();
         check_boundary_properties();
         problem_checker.check_boundary_conditions(
-            geos_boundary_conditions( model ) );
+            model_boundary_conditions( model ) );
         if( export_data_ )
         {
-            add_issues(
-                assign_geos_materials( problem, model, export_data_->regions )
-                    .issues,
+            add_issues( assign_region_materials(
+                            problem, model, export_data_->regions, "GEOS" )
+                            .issues,
                 report() );
-            add_issues( assign_geos_initial_conditions(
-                            problem, model, export_data_->regions )
+            add_issues( assign_region_initial_conditions(
+                            problem, model, export_data_->regions, "GEOS" )
                             .issues,
                 report() );
         }

@@ -47,6 +47,8 @@
 #include <geode/geosciences_io/model/internal/ml_input.hpp>
 #include <geode/geosciences_io/model/internal/ml_output_brep.hpp>
 #include <geode/geosciences_io/model/internal/ml_output_structural_model.hpp>
+#include <geode/geosciences_io/model/internal/ogs_simulation_checker.hpp>
+#include <geode/geosciences_io/model/internal/ogs_simulation_rules.hpp>
 #include <geode/geosciences_io/model/internal/shp_input.hpp>
 #include <geode/geosciences_io/model/internal/vtpc_cross_section_output.hpp>
 #include <geode/geosciences_io/model/internal/vtpc_structural_model_output.hpp>
@@ -117,6 +119,9 @@ namespace
         geode::SimulationCheckerFactory::register_creator<
             geode::internal::GeosSimulationChecker >(
             geode::internal::GEOS_SIMULATOR_KEY );
+        geode::SimulationCheckerFactory::register_creator<
+            geode::internal::OgsSimulationChecker >(
+            std::string{ geode::internal::OGS_SIMULATOR_KEY } );
     }
 } // namespace
 
