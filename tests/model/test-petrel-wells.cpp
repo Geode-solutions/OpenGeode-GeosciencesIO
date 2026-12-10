@@ -56,6 +56,7 @@
 #include <geode/mesh/core/edged_curve.hpp>
 #include <geode/mesh/core/point_set.hpp>
 
+#include <geode/model/helpers/component_mesh_point3d.hpp>
 #include <geode/model/helpers/convert_to_wire.hpp>
 #include <geode/model/mixin/core/corner.hpp>
 #include <geode/model/mixin/core/line.hpp>
@@ -134,7 +135,8 @@ namespace
     {
         return corner.mesh()
             .coordinate_reference_system_manager3D()
-            .find_coordinate_reference_system( "trajectory" )
+            .find_coordinate_reference_system(
+                geode::COMPONENT_MESH_3D_CRS_NAME )
             .point( 0 );
     }
 
@@ -481,7 +483,8 @@ namespace
             const auto* crs =
                 dynamic_cast< const geode::GeographicCoordinateSystem3D* >(
                     &mesh.coordinate_reference_system_manager3D()
-                        .find_coordinate_reference_system( "trajectory" ) );
+                        .find_coordinate_reference_system(
+                            geode::COMPONENT_MESH_3D_CRS_NAME ) );
             test( crs != nullptr && crs->info().authority_code() == "EPSG:3949",
                 "The geographic CRS should survive the rebuild" );
         };

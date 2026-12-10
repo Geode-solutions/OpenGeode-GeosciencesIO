@@ -67,7 +67,7 @@ def find_well(wells, name):
 
 
 def horizon_corners(well, name):
-    """The (abscissa, point of the "trajectory" CRS) of the Corners of the
+    """The (abscissa, point of the opengeode.COMPONENT_MESH_3D_CRS_NAME CRS) of the Corners of the
     Horizon called name"""
     horizons = [horizon for horizon in well.horizons() if horizon.name() == name]
     check(len(horizons) == 1, f"One Horizon should be called {name}")
@@ -78,7 +78,9 @@ def horizon_corners(well, name):
         corners.append(
             (
                 mesh.point(0).value(0),
-                trajectory.find_coordinate_reference_system("trajectory").point(0),
+                trajectory.find_coordinate_reference_system(
+                    opengeode.COMPONENT_MESH_3D_CRS_NAME
+                ).point(0),
             )
         )
     return corners
@@ -246,7 +248,7 @@ def check_petrel_heads_and_tops():
     check(horizon_names(well_b) == ["Top Chalk"], "Only a valid top of Well B")
     check_horizon_corner(well_b, "Top Chalk", 400.0, [1500.5, 2100.25, -370.0])
     check(find_well(tops, "H3").nb_horizons() == 0, "H3 has no top")
-    # The point of the Wire at an abscissa follows the "trajectory" CRS
+    # The point of the Wire at an abscissa follows the 3D CRS opengeode.COMPONENT_MESH_3D_CRS_NAME
     check(
         close(opengeode.wire_trajectory_point(well_a, 250.0), [1000.0, 2000.0, -225.0]),
         "Wrong trajectory point of Well A",

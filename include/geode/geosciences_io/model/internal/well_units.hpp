@@ -65,7 +65,8 @@ namespace geode::internal
         absl::Span< const std::pair< std::string, double > > markers );
 
     /*!
-     * @return The geographic coordinate system info of the "trajectory" CRS
+     * @return The geographic coordinate system info of the 3D CRS
+     * COMPONENT_MESH_3D_CRS_NAME
      * of the first Corner of the Well, empty if the CRS is not geographic.
      */
     [[nodiscard]] std::optional< GeographicCoordinateSystemInfo >
@@ -73,8 +74,9 @@ namespace geode::internal
             const Well& well );
 
     /*!
-     * Makes the "trajectory" CRS of every Corner and Line of the Well a
-     * geographic CRS with the given info (it is a plain CRS otherwise).
+     * Makes the 3D CRS COMPONENT_MESH_3D_CRS_NAME of every Corner and Line of
+     * the Well a geographic CRS with the given info (it is a plain CRS
+     * otherwise).
      */
     void opengeode_geosciencesio_model_api set_trajectory_geographic_info(
         const Well& well,

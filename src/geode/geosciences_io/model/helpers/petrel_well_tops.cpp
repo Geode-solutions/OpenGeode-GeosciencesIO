@@ -50,6 +50,7 @@
 #include <geode/mesh/core/edged_curve.hpp>
 #include <geode/mesh/core/point_set.hpp>
 
+#include <geode/model/helpers/component_mesh_point3d.hpp>
 #include <geode/model/helpers/convert_to_wire.hpp>
 #include <geode/model/mixin/core/corner.hpp>
 #include <geode/model/mixin/core/line.hpp>
@@ -141,7 +142,8 @@ namespace
             const auto& mesh = line.mesh();
             const auto& trajectory =
                 mesh.coordinate_reference_system_manager3D()
-                    .find_coordinate_reference_system( "trajectory" );
+                    .find_coordinate_reference_system(
+                        geode::COMPONENT_MESH_3D_CRS_NAME );
             std::vector< std::shared_ptr< geode::VariableAttribute< double > > >
                 logs;
             auto& manager = mesh.vertex_attribute_manager();
