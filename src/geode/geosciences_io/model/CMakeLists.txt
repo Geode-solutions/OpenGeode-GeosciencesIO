@@ -55,6 +55,8 @@ add_geode_library(
         "internal/ogs_simulation_rules.cpp"
         "internal/ogs_vtu.cpp"
         "internal/shp_input.cpp"
+        "internal/vtpc_cross_section_output.cpp"
+        "internal/vtpc_structural_model_output.cpp"
     PUBLIC_HEADERS
         "common.hpp"
     INTERNAL_HEADERS
@@ -92,6 +94,9 @@ add_geode_library(
         "internal/ogs_simulation_rules.hpp"
         "internal/ogs_vtu.hpp"
         "internal/shp_input.hpp"
+        "internal/vtpc_geosciences_output_impl.hpp"
+        "internal/vtpc_cross_section_output.hpp"
+        "internal/vtpc_structural_model_output.hpp"
     PUBLIC_DEPENDENCIES
         OpenGeode::basic
     PRIVATE_DEPENDENCIES
@@ -103,6 +108,8 @@ add_geode_library(
         OpenGeode-Geosciences::simulation
         OpenGeode-IO::image
         OpenGeode-IO::mesh
+        OpenGeode-IO::model
+        Async++
         GDAL::GDAL
         pugixml::pugixml
         ${PROJECT_NAME}::mesh

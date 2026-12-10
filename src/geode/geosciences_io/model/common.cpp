@@ -31,6 +31,7 @@
 #include <geode/io/mesh/common.hpp>
 
 #include <geode/geosciences/explicit/common.hpp>
+#include <geode/geosciences/explicit/representation/io/cross_section_output.hpp>
 #include <geode/geosciences/explicit/representation/io/structural_model_input.hpp>
 #include <geode/geosciences/explicit/representation/io/structural_model_output.hpp>
 #include <geode/geosciences/implicit/representation/io/horizons_stack_input.hpp>
@@ -49,6 +50,8 @@
 #include <geode/geosciences_io/model/internal/ogs_simulation_checker.hpp>
 #include <geode/geosciences_io/model/internal/ogs_simulation_rules.hpp>
 #include <geode/geosciences_io/model/internal/shp_input.hpp>
+#include <geode/geosciences_io/model/internal/vtpc_cross_section_output.hpp>
+#include <geode/geosciences_io/model/internal/vtpc_structural_model_output.hpp>
 
 namespace
 {
@@ -70,6 +73,16 @@ namespace
         geode::StructuralModelOutputFactory::register_creator<
             geode::internal::LSOOutput >(
             geode::internal::LSOOutput::extension().data() );
+        geode::StructuralModelOutputFactory::register_creator<
+            geode::internal::VTPCStructuralModelOutput >(
+            geode::internal::VTPCStructuralModelOutput::extension().data() );
+    }
+
+    void register_cross_section_output()
+    {
+        geode::CrossSectionOutputFactory::register_creator<
+            geode::internal::VTPCCrossSectionOutput >(
+            geode::internal::VTPCCrossSectionOutput::extension().data() );
     }
 
     void register_section_input()
@@ -123,6 +136,7 @@ namespace geode
         OpenGeodeIOMeshLibrary::initialize();
         register_structural_model_input();
         register_structural_model_output();
+        register_cross_section_output();
         register_section_input();
         register_brep_output();
         register_horizons_stack_input();
