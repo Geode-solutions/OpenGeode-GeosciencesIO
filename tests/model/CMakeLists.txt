@@ -73,3 +73,20 @@ add_geode_test(
         OpenGeode-IO::model
         ${PROJECT_NAME}::model
 )
+# test-vtpc parses the written files with pugixml, also when the tests are
+# built against an installed OpenGeode-IO
+if(NOT TARGET pugixml::pugixml)
+    find_package(pugixml REQUIRED CONFIG)
+endif()
+
+add_geode_test(
+    SOURCE "test-vtpc.cpp"
+    DEPENDENCIES
+        OpenGeode::basic
+        OpenGeode::geometry
+        OpenGeode::mesh
+        OpenGeode::model
+        OpenGeode-Geosciences::explicit
+        pugixml::pugixml
+        ${PROJECT_NAME}::model
+)
