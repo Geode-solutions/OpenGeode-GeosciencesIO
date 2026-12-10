@@ -21,7 +21,8 @@
  *
  */
 
-#include <geode/geosciences_io/mesh/internal/json_edged_curve_input.hpp>
+#include <geode/geosciences_io/model/internal/json_well_input.hpp>
+#include <geode/geosciences_io/model/internal/well_units.hpp>
 
 #include <cmath>
 #include <limits>
@@ -29,6 +30,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_map.h>
+#include <absl/strings/str_join.h>
 
 #include <geode/basic/attribute_manager.hpp>
 #include <geode/basic/logger.hpp>
@@ -38,10 +40,22 @@
 
 #include <geode/geometry/point.hpp>
 
+#include <geode/mesh/builder/coordinate_reference_system_manager_builder.hpp>
 #include <geode/mesh/builder/edged_curve_builder.hpp>
+#include <geode/mesh/builder/point_set_builder.hpp>
+#include <geode/mesh/core/attribute_coordinate_reference_system.hpp>
+#include <geode/mesh/core/coordinate_reference_system_manager.hpp>
 #include <geode/mesh/core/edged_curve.hpp>
+#include <geode/mesh/core/point_set.hpp>
 
-#include <geode/geosciences/explicit/geometry/geographic_coordinate_system_helper.hpp>
+#include <geode/model/helpers/convert_to_wire.hpp>
+#include <geode/model/mixin/core/corner.hpp>
+#include <geode/model/mixin/core/line.hpp>
+#include <geode/model/representation/core/wire.hpp>
+
+#include <geode/geosciences/explicit/geometry/geographic_coordinate_system.hpp>
+#include <geode/geosciences/explicit/representation/builder/well_builder.hpp>
+#include <geode/geosciences/explicit/representation/core/well.hpp>
 
 #include <geode/geosciences_io/mesh/internal/json_common.hpp>
 
@@ -58,25 +72,26 @@
  *   ...                              (other keys are ignored)
  * }
  * Each record of drillholes_df is a vertex of the drillhole named by the
- * value of its drillhole key. Each drillhole is an EdgedCurve3D named after
- * the drillhole, its vertices are the records of the drillhole in file order
- * and its edges link consecutive vertices. The numeric values of the records
- * are vertex attributes, the string values are ignored. Records without
- * drillhole or without numeric x, y and z are skipped.
+ * value of its drillhole key. Each drillhole is a Well named after the
+ * drillhole, its trajectory (3D "trajectory" CRS) is made of the records of
+ * the drillhole in file order. The numeric values of the records are logs,
+ * stored as vertex attributes of the Lines, the string values are ignored.
+ * Records without drillhole or without numeric x, y and z are skipped.
  */
 namespace
 {
     constexpr auto DRILLHOLES_KEY = "drillholes_df";
     constexpr auto DRILLHOLE_COLUMN_KEY = "drillhole_col_name";
     constexpr auto DEFAULT_DRILLHOLE_COLUMN = "drillhole";
-    constexpr auto CURVE_LOG_PREFIX = "[JSONEdgedCurveInput]";
+    constexpr auto TRAJECTORY_CRS_NAME = "trajectory";
+    constexpr auto WELL_LOG_PREFIX = "[JSONWellInput]";
 
     geode::internal::JSONRecords parse_drillholes( std::string_view filename,
         geode::index_t max_records =
             std::numeric_limits< geode::index_t >::max() )
     {
         return geode::internal::parse_json_records(
-            filename, DRILLHOLES_KEY, CURVE_LOG_PREFIX, max_records );
+            filename, DRILLHOLES_KEY, WELL_LOG_PREFIX, max_records );
     }
 
     /*
@@ -88,48 +103,55 @@ namespace
         std::vector< geode::index_t > records;
     };
 
-    class JSONEdgedCurveInputImpl
+    class JSONWellInputImpl
     {
     public:
-        explicit JSONEdgedCurveInputImpl( std::string_view filename )
+        explicit JSONWellInputImpl( std::string_view filename )
             : records_( parse_drillholes( filename ) ),
               drillhole_column_(
                   records_.top_level_string( DRILLHOLE_COLUMN_KEY )
                       .value_or( DEFAULT_DRILLHOLE_COLUMN ) )
         {
-            geode::OpenGeodeGeosciencesIOMeshException::check_exception(
+            geode::OpenGeodeGeosciencesIOModelException::check_exception(
                 records_.nb_records > 0, nullptr,
-                geode::OpenGeodeException::TYPE::data, CURVE_LOG_PREFIX,
+                geode::OpenGeodeException::TYPE::data, WELL_LOG_PREFIX,
                 " Missing or empty ", DRILLHOLES_KEY, " array" );
             geode::internal::warn_ignored_json_strings(
-                records_, DRILLHOLES_KEY, CURVE_LOG_PREFIX, drillhole_column_ );
+                records_, DRILLHOLES_KEY, WELL_LOG_PREFIX, drillhole_column_ );
             group_records();
-            geode::OpenGeodeGeosciencesIOMeshException::check_exception(
+            remove_single_record_drillholes();
+            geode::OpenGeodeGeosciencesIOModelException::check_exception(
                 !drillholes_.empty(), nullptr,
-                geode::OpenGeodeException::TYPE::data, CURVE_LOG_PREFIX,
-                " No valid record with a drillhole and numeric x, y and z in ",
+                geode::OpenGeodeException::TYPE::data, WELL_LOG_PREFIX,
+                " No drillhole with at least 2 records having a numeric x, y "
+                "and z in ",
                 DRILLHOLES_KEY );
         }
 
-        std::vector< std::unique_ptr< geode::EdgedCurve3D > > read_curves(
-            const geode::MeshImpl& impl ) const
+        std::vector< geode::Well > read_wells() const
         {
             const auto info = geode::internal::read_json_coordinate_system(
-                records_, CURVE_LOG_PREFIX );
+                records_, WELL_LOG_PREFIX );
             std::vector< std::unique_ptr< geode::EdgedCurve3D > > curves;
             // Vertex of each record in the curve of its drillhole
             std::vector< geode::index_t > record_vertices(
                 records_.nb_records, geode::NO_ID );
             for( const auto& drillhole : drillholes_ )
             {
-                curves.push_back( create_curve( impl, drillhole, info ) );
+                curves.push_back( create_curve( drillhole ) );
                 for( const auto vertex : geode::Indices{ drillhole.records } )
                 {
                     record_vertices[drillhole.records[vertex]] = vertex;
                 }
             }
             read_attributes( curves, record_vertices );
-            return curves;
+            std::vector< geode::Well > wells;
+            for( const auto drillhole : geode::Indices{ drillholes_ } )
+            {
+                wells.push_back( create_well(
+                    *curves[drillhole], drillholes_[drillhole].name, info ) );
+            }
+            return wells;
         }
 
     private:
@@ -147,6 +169,30 @@ namespace
             return geode::Point3D{ { records_.coordinates[0][record_id],
                 records_.coordinates[1][record_id],
                 records_.coordinates[2][record_id] } };
+        }
+
+        void remove_single_record_drillholes()
+        {
+            std::vector< std::string > skipped;
+            std::vector< Drillhole > valid;
+            for( auto& drillhole : drillholes_ )
+            {
+                if( drillhole.records.size() < 2 )
+                {
+                    skipped.push_back( drillhole.name );
+                }
+                else
+                {
+                    valid.push_back( std::move( drillhole ) );
+                }
+            }
+            if( !skipped.empty() )
+            {
+                geode::Logger::warning( WELL_LOG_PREFIX, " ", skipped.size(),
+                    " drillholes with less than 2 valid records are skipped: ",
+                    absl::StrJoin( skipped, ", " ) );
+            }
+            drillholes_ = std::move( valid );
         }
 
         void group_records()
@@ -180,28 +226,24 @@ namespace
             }
             if( nb_without_drillhole > 0 )
             {
-                geode::Logger::warning( CURVE_LOG_PREFIX, " ",
+                geode::Logger::warning( WELL_LOG_PREFIX, " ",
                     nb_without_drillhole, " records of ", DRILLHOLES_KEY,
                     " without string value for key \"", drillhole_column_,
                     "\" are skipped" );
             }
             if( nb_without_coordinates > 0 )
             {
-                geode::Logger::warning( CURVE_LOG_PREFIX, " ",
+                geode::Logger::warning( WELL_LOG_PREFIX, " ",
                     nb_without_coordinates, " records of ", DRILLHOLES_KEY,
                     " without numeric x, y and z are skipped" );
             }
         }
 
         [[nodiscard]] std::unique_ptr< geode::EdgedCurve3D > create_curve(
-            const geode::MeshImpl& impl,
-            const Drillhole& drillhole,
-            const std::optional< geode::GeographicCoordinateSystemInfo >& info )
-            const
+            const Drillhole& drillhole ) const
         {
-            auto curve = geode::EdgedCurve3D::create( impl );
+            auto curve = geode::EdgedCurve3D::create();
             auto builder = geode::EdgedCurveBuilder3D::create( *curve );
-            builder->set_name( drillhole.name );
             const auto nb_vertices =
                 static_cast< geode::index_t >( drillhole.records.size() );
             builder->create_vertices( nb_vertices );
@@ -214,12 +256,24 @@ namespace
                     builder->create_edge( vertex - 1, vertex );
                 }
             }
+            return curve;
+        }
+
+        [[nodiscard]] static geode::Well create_well(
+            const geode::EdgedCurve3D& curve,
+            std::string_view name,
+            const std::optional< geode::GeographicCoordinateSystemInfo >& info )
+        {
+            geode::Well well{ geode::convert_curve_into_wire(
+                curve, std::vector< geode::index_t >{} ) };
+            geode::WellBuilder builder{ well };
+            builder.set_name( name );
             if( info )
             {
-                geode::assign_edged_curve_geographic_coordinate_system_info(
-                    *curve, *builder, info->authority_code(), info.value() );
+                geode::internal::set_trajectory_geographic_info(
+                    well, builder, info.value() );
             }
-            return curve;
+            return well;
         }
 
         void read_attributes(
@@ -274,14 +328,13 @@ namespace
 
 namespace geode::internal
 {
-    std::vector< std::unique_ptr< EdgedCurve3D > > JSONEdgedCurveInput::read(
-        const MeshImpl& impl )
+    std::vector< Well > JSONWellInput::read()
     {
-        const JSONEdgedCurveInputImpl reader{ filename() };
-        return reader.read_curves( impl );
+        const JSONWellInputImpl reader{ filename() };
+        return reader.read_wells();
     }
 
-    Percentage JSONEdgedCurveInput::is_loadable() const
+    Percentage JSONWellInput::is_loadable() const
     {
         try
         {

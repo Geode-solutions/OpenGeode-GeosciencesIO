@@ -48,6 +48,13 @@ add_geode_python_test(
 )
 
 add_geode_python_test(
+    NAME "test-py-well-io"
+    SOURCE "test-py-well-io.py"
+    DEPENDENCIES
+        ${PROJECT_NAME}::py_model
+)
+
+add_geode_python_test(
     SOURCE "test-py-ogs.py"
     DEPENDENCIES
         ${PROJECT_NAME}::py_model

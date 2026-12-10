@@ -1,0 +1,11 @@
+# Petrel well heads, generated from the documented ASCII export layout
+BEGIN HEADER
+Name
+Well X
+Well Y
+KB
+TD
+END HEADER
+"Well A" 1000.0 2000.0 25.0 1500.0
+"Well B" 1500.5 2100.25 30.0 800.0
+H3 1800.0 2400.0 12.5 2000.0

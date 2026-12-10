@@ -23,7 +23,7 @@
 
 #pragma once
 
-#include <geode/mesh/io/edged_curve_input.hpp>
+#include <string_view>
 
 #include <geode/geosciences_io/mesh/common.hpp>
 
@@ -36,35 +36,10 @@ namespace geode
 namespace geode::internal
 {
     /*!
-     * Loader of the drillholes of a JSON file, one EdgedCurve3D per drillhole.
+     * Reads a Petrel well trace (.dev) into the given curve.
+     * Both the curve reader (mesh library) and the Well reader (model library)
+     * rely on it.
      */
-    class JSONEdgedCurveInput final : public EdgedCurveInput< 3 >
-    {
-    public:
-        explicit JSONEdgedCurveInput( std::string_view filename )
-            : EdgedCurveInput< 3 >( filename )
-        {
-        }
-
-        static std::string_view extension()
-        {
-            static constexpr auto EXT = "json";
-            return EXT;
-        }
-
-        std::vector< std::unique_ptr< EdgedCurve3D > > read(
-            const MeshImpl& impl ) final;
-
-        AdditionalFiles additional_files() const final
-        {
-            return {};
-        }
-
-        index_t object_priority() const final
-        {
-            return 0;
-        }
-
-        Percentage is_loadable() const final;
-    };
+    void opengeode_geosciencesio_mesh_api read_well_dev(
+        std::string_view filename, EdgedCurve3D& curve );
 } // namespace geode::internal

@@ -29,7 +29,6 @@ add_geode_library(
         "gocad_common.cpp"
         "grdecl_input.cpp"
         "json_common.cpp"
-        "json_edged_curve_input.cpp"
         "json_grid_input.cpp"
         "omf_common.cpp"
         "omf_edged_curve_input.cpp"
@@ -45,8 +44,10 @@ add_geode_library(
         "vo_input.cpp"
         "vs_input.cpp"
         "vs_output.cpp"
+        "wl_common.cpp"
         "wl_input.cpp"
         "well_dat_input.cpp"
+        "well_dev_common.cpp"
         "well_dev_input.cpp"
         "well_txt_input.cpp"
     PUBLIC_HEADERS
@@ -58,7 +59,6 @@ add_geode_library(
         "internal/gocad_common.hpp"
         "internal/grdecl_input.hpp"
         "internal/json_common.hpp"
-        "internal/json_edged_curve_input.hpp"
         "internal/json_grid_input.hpp"
         "internal/omf_common.hpp"
         "internal/omf_edged_curve_input.hpp"
@@ -76,8 +76,10 @@ add_geode_library(
         "internal/vs_output.hpp"
         "internal/well_input.hpp"
         "internal/well_dat_input.hpp"
+        "internal/well_dev_common.hpp"
         "internal/well_dev_input.hpp"
         "internal/well_txt_input.hpp"
+        "internal/wl_common.hpp"
         "internal/wl_input.hpp"
     PUBLIC_DEPENDENCIES
         OpenGeode::basic

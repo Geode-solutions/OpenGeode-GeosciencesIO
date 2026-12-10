@@ -26,6 +26,7 @@
 #include <fstream>
 
 #include <geode/basic/file.hpp>
+#include <geode/basic/range.hpp>
 #include <geode/basic/string.hpp>
 
 #include <geode/geometry/point.hpp>
@@ -33,108 +34,44 @@
 #include <geode/mesh/builder/edged_curve_builder.hpp>
 #include <geode/mesh/core/edged_curve.hpp>
 
-#include <geode/geosciences_io/mesh/internal/gocad_common.hpp>
+#include <geode/geosciences_io/mesh/internal/wl_common.hpp>
 
 namespace
 {
-    class WLInputImpl
+    std::vector< std::unique_ptr< geode::EdgedCurve3D > > read_file(
+        std::string_view filename, const geode::MeshImpl& impl )
     {
-    public:
-        WLInputImpl( std::string_view filename, const geode::MeshImpl& impl )
-            : file_{ geode::to_string( filename ), std::ios::binary },
-              impl_( impl )
+        std::ifstream file{ geode::to_string( filename ), std::ios::binary };
+        geode::OpenGeodeGeosciencesIOMeshException::check_exception(
+            file.good(), nullptr, geode::OpenGeodeException::TYPE::data,
+            "Error while opening file: ", filename );
+        std::vector< std::unique_ptr< geode::EdgedCurve3D > > wells;
+        while( const auto trajectory =
+                   geode::internal::read_wl_trajectory( file ) )
         {
-            geode::OpenGeodeGeosciencesIOMeshException::check_exception(
-                file_.good(), nullptr, geode::OpenGeodeException::TYPE::data,
-                "Error while opening file: ", filename );
-        }
-
-        std::vector< std::unique_ptr< geode::EdgedCurve3D > > read_file()
-        {
-            std::vector< std::unique_ptr< geode::EdgedCurve3D > > wells;
-            while( geode::goto_keyword_if_it_exists( file_, "GOCAD Well" ) )
-            {
-                wells.emplace_back( read_well() );
-            }
-            geode::OpenGeodeGeosciencesIOMeshException::check_exception(
-                !wells.empty(), nullptr, geode::OpenGeodeException::TYPE::data,
-                "[WLInput] Cannot find Well in the file" );
-            return wells;
-        }
-
-    private:
-        std::unique_ptr< geode::EdgedCurve3D > read_well()
-        {
-            auto well = geode::EdgedCurve3D::create( impl_ );
+            auto well = geode::EdgedCurve3D::create( impl );
             auto builder = geode::EdgedCurveBuilder3D::create( *well );
-            const auto header = geode::internal::read_header( file_ );
-            if( header.name )
+            if( trajectory->name )
             {
-                builder->set_name( header.name.value() );
+                builder->set_name( trajectory->name.value() );
             }
-            crs_ = geode::internal::read_CRS( file_ );
-            const auto ref = read_ref();
-            builder->create_point( ref );
-            read_paths( ref, *builder );
-            return well;
-        }
-
-        geode::Point3D read_ref()
-        {
-            const auto line = geode::goto_keyword( file_, "WREF" );
-            auto ref = read_coord( line, 1 );
-            ref.set_value(
-                2, ref.value( 2 ) * ( crs_.z_sign_positive ? 1. : -1. ) );
-            return ref;
-        }
-
-        geode::Point3D read_coord(
-            std::string_view line, geode::index_t offset ) const
-        {
-            const auto tokens = geode::string_split( line );
-            geode::OpenGeodeGeosciencesIOMeshException::check_exception(
-                tokens.size() == 3 + offset, nullptr,
-                geode::OpenGeodeException::TYPE::data,
-                "[WLInput::read_coord] Wrong number of tokens" );
-            return geode::Point3D{ { geode::string_to_double( tokens[offset] ),
-                geode::string_to_double( tokens[1 + offset] ),
-                geode::string_to_double( tokens[2 + offset] ) } };
-        }
-
-        void read_paths(
-            const geode::Point3D& ref, geode::EdgedCurveBuilder3D& builder )
-        {
-            auto line = geode::goto_keyword( file_, "PATH " );
-            auto is_first_path = true;
-            do
+            for( const auto point_id :
+                geode::Range{ trajectory->points.size() } )
             {
-                const auto tokens = geode::string_split( line );
-                if( tokens.empty() || tokens.front() != "PATH" )
+                const auto vertex_id =
+                    builder->create_point( trajectory->points[point_id] );
+                if( point_id != 0 )
                 {
-                    return;
+                    builder->create_edge( vertex_id - 1, vertex_id );
                 }
-                const auto translation = read_coord( line, 2 );
-                geode::Point3D point;
-                point.set_value( 0, translation.value( 1 ) + ref.value( 0 ) );
-                point.set_value( 1, translation.value( 2 ) + ref.value( 1 ) );
-                point.set_value( 2, translation.value( 0 )
-                                        * ( crs_.z_sign_positive ? 1. : -1. ) );
-                const auto is_ref = is_first_path && point.inexact_equal( ref );
-                is_first_path = false;
-                if( is_ref )
-                {
-                    continue;
-                }
-                const auto id = builder.create_point( point );
-                builder.create_edge( id - 1, id );
-            } while( std::getline( file_, line ) );
+            }
+            wells.push_back( std::move( well ) );
         }
-
-    private:
-        std::ifstream file_;
-        const geode::MeshImpl& impl_;
-        geode::internal::CRSData crs_;
-    };
+        geode::OpenGeodeGeosciencesIOMeshException::check_exception(
+            !wells.empty(), nullptr, geode::OpenGeodeException::TYPE::data,
+            "[WLInput] Cannot find Well in the file" );
+        return wells;
+    }
 } // namespace
 
 namespace geode::internal
@@ -142,8 +79,7 @@ namespace geode::internal
     std::vector< std::unique_ptr< EdgedCurve3D > > WLInput::read(
         const MeshImpl& impl )
     {
-        WLInputImpl reader{ this->filename(), impl };
-        return reader.read_file();
+        return read_file( this->filename(), impl );
     }
 
     Percentage WLInput::is_loadable() const

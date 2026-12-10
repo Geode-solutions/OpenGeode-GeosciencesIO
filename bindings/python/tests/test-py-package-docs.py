@@ -61,7 +61,7 @@ def check_extensions_of_documentation(documentation):
     listed = {
         opengeode.PointSet3D: (["vs", "omf"], ["vs"]),
         opengeode.EdgedCurve3D: (
-            ["wl", "dat", "txt", "dev", "pl", "omf", "json"],
+            ["wl", "dat", "txt", "dev", "pl", "omf"],
             ["pl"],
         ),
         opengeode.TriangulatedSurface3D: (["ts", "omf"], ["ts"]),
@@ -73,6 +73,10 @@ def check_extensions_of_documentation(documentation):
         opengeode.TetrahedralSolid3D: ([], ["fem"]),
         opengeode_geosciences.StructuralModel: (["ml", "lso"], ["ml", "lso"]),
         opengeode.Section: (["shp", "shz"], []),
+        opengeode_geosciences.Well: (
+            ["wl", "dat", "dev", "txt", "csv", "json", "las"],
+            [],
+        ),
         opengeode.BRep: ([], ["ml", "fem"]),
         opengeode_geosciences.HorizonsStack3D: (["xml"], []),
         opengeode_geosciences.HorizonsStack2D: (["xml"], []),

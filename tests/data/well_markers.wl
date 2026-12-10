@@ -1,0 +1,37 @@
+GOCAD Well 1
+HEADER {
+name: well_a
+}
+WREF 100 200 0
+PATH 0 0 0 0
+PATH 10 4 3 0
+PATH 20 8 6 0
+PATH 30 12 9 0
+PATH 40 16 12 0
+MRKR top_A strat 10
+UNIT upper
+MRKR top_B strat 25
+ZONE unit_1 10 25 1
+ZONE unit_2 25 40 2
+WLOG GR api
+REC 0 1.0
+REC 15 2.5
+REC 20 2.8
+REC 30 3.2
+REC 40 4.0
+WLOG RHOB g/cc
+REC 10 3.0
+END
+GOCAD Well 1
+HEADER {
+name: well_b
+}
+WREF 500 600 10
+PATH 0 10 0 0
+PATH 10 20 0 0
+PATH 20 30 0 0
+MRKR top_C strat 0
+MRKR top_C strat 20
+MRKR too_deep strat 99
+ZONE whole 0 20 1
+END

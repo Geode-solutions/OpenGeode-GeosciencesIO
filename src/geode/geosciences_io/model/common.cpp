@@ -40,8 +40,12 @@
 #include <geode/geosciences_io/mesh/common.hpp>
 
 #include <geode/geosciences_io/model/internal/brep_fem_output.hpp>
+#include <geode/geosciences_io/model/internal/csv_drillholes_input.hpp>
+#include <geode/geosciences_io/model/internal/curve_well_input.hpp>
 #include <geode/geosciences_io/model/internal/geos_simulation_checker.hpp>
 #include <geode/geosciences_io/model/internal/horizons_stack_skua_input.hpp>
+#include <geode/geosciences_io/model/internal/json_well_input.hpp>
+#include <geode/geosciences_io/model/internal/las_input.hpp>
 #include <geode/geosciences_io/model/internal/lso_input.hpp>
 #include <geode/geosciences_io/model/internal/lso_output.hpp>
 #include <geode/geosciences_io/model/internal/ml_input.hpp>
@@ -52,6 +56,7 @@
 #include <geode/geosciences_io/model/internal/shp_input.hpp>
 #include <geode/geosciences_io/model/internal/vtpc_cross_section_output.hpp>
 #include <geode/geosciences_io/model/internal/vtpc_structural_model_output.hpp>
+#include <geode/geosciences_io/model/internal/wl_well_input.hpp>
 
 namespace
 {
@@ -92,6 +97,30 @@ namespace
             geode::SectionInputFactory::register_creator<
                 geode::internal::SHPInput >( shp_ext );
         }
+    }
+
+    void register_well_input()
+    {
+        geode::WellInputFactory::register_creator<
+            geode::internal::WLWellInput >(
+            geode::internal::WLWellInput::extension().data() );
+        geode::WellInputFactory::register_creator<
+            geode::internal::WellDatWellInput >(
+            geode::internal::WellDatWellInput::extension().data() );
+        geode::WellInputFactory::register_creator<
+            geode::internal::WellDevWellInput >(
+            geode::internal::WellDevWellInput::extension().data() );
+        geode::WellInputFactory::register_creator<
+            geode::internal::WellTxtWellInput >(
+            geode::internal::WellTxtWellInput::extension().data() );
+        geode::WellInputFactory::register_creator<
+            geode::internal::JSONWellInput >(
+            geode::internal::JSONWellInput::extension().data() );
+        geode::WellInputFactory::register_creator<
+            geode::internal::CSVDrillholesInput >(
+            geode::internal::CSVDrillholesInput::extension().data() );
+        geode::WellInputFactory::register_creator< geode::internal::LASInput >(
+            geode::internal::LASInput::extension().data() );
     }
 
     void register_brep_output()
@@ -138,6 +167,7 @@ namespace geode
         register_structural_model_output();
         register_cross_section_output();
         register_section_input();
+        register_well_input();
         register_brep_output();
         register_horizons_stack_input();
         register_simulation_checkers();

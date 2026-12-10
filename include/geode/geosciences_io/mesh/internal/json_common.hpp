@@ -41,6 +41,8 @@
 
 #include <geode/geosciences/explicit/geometry/geographic_coordinate_system.hpp>
 
+#include <geode/geosciences_io/mesh/common.hpp>
+
 namespace geode::internal
 {
     /*!
@@ -78,7 +80,7 @@ namespace geode::internal
      * values are the coordinates, the other numeric values are attributes and
      * the string values are kept apart.
      */
-    struct JSONRecords
+    struct opengeode_geosciencesio_mesh_api JSONRecords
     {
         [[nodiscard]] std::optional< std::string > top_level_string(
             std::string_view key ) const;
@@ -115,16 +117,18 @@ namespace geode::internal
      * unless the error occurs after the array of records or after the
      * max_records first records.
      */
-    [[nodiscard]] JSONRecords parse_json_records( std::string_view filename,
-        std::string_view array_key,
-        std::string_view log_prefix,
-        index_t max_records );
+    [[nodiscard]] JSONRecords opengeode_geosciencesio_mesh_api
+        parse_json_records( std::string_view filename,
+            std::string_view array_key,
+            std::string_view log_prefix,
+            index_t max_records );
 
     /*!
      * Emit one warning per key having string values in the records, except
      * for kept_key.
      */
-    void warn_ignored_json_strings( const JSONRecords& records,
+    void opengeode_geosciencesio_mesh_api warn_ignored_json_strings(
+        const JSONRecords& records,
         std::string_view array_key,
         std::string_view log_prefix,
         std::string_view kept_key );
@@ -136,7 +140,7 @@ namespace geode::internal
      * not valid (a warning is emitted in this case).
      */
     [[nodiscard]] std::optional< GeographicCoordinateSystemInfo >
-        read_json_coordinate_system(
+        opengeode_geosciencesio_mesh_api read_json_coordinate_system(
             const JSONRecords& records, std::string_view log_prefix );
 
     template < typename T >

@@ -1,0 +1,9 @@
+GOCAD Well 1
+HEADER {
+name: repeated_md
+}
+WREF 0 0 0
+PATH 0 0 0 0
+PATH 10 0 3 4
+PATH 10 12 3 4
+END

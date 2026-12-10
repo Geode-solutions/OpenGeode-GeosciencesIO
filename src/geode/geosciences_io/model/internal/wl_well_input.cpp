@@ -1,0 +1,525 @@
+/*
+ * Copyright (c) 2019 - 2026 Geode-solutions
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ */
+
+#include <geode/geosciences_io/model/internal/wl_well_input.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <limits>
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/numbers.h>
+
+#include <geode/basic/file.hpp>
+#include <geode/basic/logger.hpp>
+#include <geode/basic/range.hpp>
+#include <geode/basic/string.hpp>
+#include <geode/basic/types.hpp>
+#include <geode/basic/variable_attribute.hpp>
+
+#include <geode/geometry/point.hpp>
+#include <geode/geometry/vector.hpp>
+
+#include <geode/mesh/builder/edged_curve_builder.hpp>
+#include <geode/mesh/core/edged_curve.hpp>
+#include <geode/mesh/core/point_set.hpp>
+
+#include <geode/model/helpers/convert_to_wire.hpp>
+
+#include <geode/geosciences/explicit/representation/builder/well_builder.hpp>
+#include <geode/geosciences/explicit/representation/core/well.hpp>
+
+#include <geode/geosciences_io/mesh/internal/wl_common.hpp>
+#include <geode/geosciences_io/model/internal/well_units.hpp>
+
+namespace
+{
+    struct WLMarker
+    {
+        std::string name;
+        double depth;
+    };
+
+    struct WLZone
+    {
+        std::string name;
+        double top;
+        double bottom;
+    };
+
+    struct WLLog
+    {
+        std::string name;
+        std::vector< std::pair< double, double > > records;
+    };
+
+    /*!
+     * Everything a "GOCAD Well" block holds, depths being measured depths.
+     */
+    struct WLWellData
+    {
+        geode::internal::WLTrajectory trajectory;
+        std::vector< WLMarker > markers;
+        std::vector< WLZone > zones;
+        std::vector< WLLog > logs;
+    };
+
+    double to_double( std::string_view token )
+    {
+        double value{ 0. };
+        if( absl::SimpleAtod( token, &value ) )
+        {
+            return value;
+        }
+        return std::numeric_limits< double >::quiet_NaN();
+    }
+
+    /*!
+     * Reads the entries following the PATH lines, until the END of the block
+     * or the next Well. Supported forms (unknown keywords are skipped):
+     *   MRKR <name> <type> <md>   (<name> <md> is accepted too)
+     *   ZONE <name> <top_md> <bottom_md> [<index>]
+     *   WLOG <name> [<unit>]  (or WELL_CURVE <name> ...) followed by
+     *   REC <md> <value> lines
+     */
+    /*!
+     * Adds the MRKR, ZONE or WLOG entry given by the tokens, other keywords
+     * are skipped.
+     * @return true if a log was started.
+     */
+    bool add_entry(
+        absl::Span< const std::string_view > tokens, WLWellData& data )
+    {
+        const auto keyword = tokens.front();
+        if( keyword == "MRKR" && tokens.size() >= 3 )
+        {
+            const auto depth = tokens.size() >= 4 ? tokens[3] : tokens[2];
+            data.markers.push_back(
+                { std::string{ tokens[1] }, to_double( depth ) } );
+        }
+        else if( keyword == "ZONE" && tokens.size() >= 4 )
+        {
+            data.zones.push_back( { std::string{ tokens[1] },
+                to_double( tokens[2] ), to_double( tokens[3] ) } );
+        }
+        else if( ( keyword == "WLOG" || keyword == "WELL_CURVE" )
+                 && tokens.size() >= 2 )
+        {
+            data.logs.push_back( { std::string{ tokens[1] }, {} } );
+            return true;
+        }
+        return false;
+    }
+
+    void read_entries( std::ifstream& file, WLWellData& data )
+    {
+        auto in_log = false;
+        std::string line;
+        auto line_start = file.tellg();
+        while( std::getline( file, line ) )
+        {
+            const auto tokens = geode::string_split( line );
+            if( !tokens.empty() )
+            {
+                const auto keyword = tokens.front();
+                if( keyword == "GOCAD" )
+                {
+                    file.seekg( line_start );
+                    return;
+                }
+                if( keyword == "END" )
+                {
+                    return;
+                }
+                if( keyword == "REC" )
+                {
+                    if( in_log && tokens.size() >= 3 )
+                    {
+                        data.logs.back().records.emplace_back(
+                            to_double( tokens[1] ), to_double( tokens[2] ) );
+                    }
+                }
+                else
+                {
+                    in_log = add_entry( tokens, data );
+                }
+            }
+            line_start = file.tellg();
+        }
+        file.clear();
+    }
+
+    /*!
+     * Trajectory polyline sampled at increasing measured depths. The
+     * abscissa is the measured depth of the PATH lines; when the measured
+     * depths are not finite and strictly increasing, it falls back to the
+     * cumulated 3D length from the first point (with a warning).
+     */
+    class Trajectory
+    {
+    public:
+        explicit Trajectory( const WLWellData& data )
+        {
+            const auto& base = data.trajectory;
+            geode::OpenGeodeGeosciencesIOModelException::check_exception(
+                absl::c_is_sorted( base.measured_depths ), nullptr,
+                geode::OpenGeodeException::TYPE::data,
+                "[WLWellInput] Measured depths are not increasing" );
+            std::vector< std::pair< double, geode::Point3D > > samples;
+            for( const auto point_id : geode::Range{ base.points.size() } )
+            {
+                samples.emplace_back(
+                    base.measured_depths[point_id], base.points[point_id] );
+            }
+            add_log_samples( data, samples );
+            std::stable_sort( samples.begin(), samples.end(),
+                []( const auto& sample0, const auto& sample1 ) {
+                    return sample0.first < sample1.first;
+                } );
+            for( const auto& [depth, point] : samples )
+            {
+                depths_.push_back( depth );
+                points_.push_back( point );
+            }
+            is_measured_depth_ = geode::internal::measured_depths_are_abscissas(
+                depths_, "[WLWellInput]", data.trajectory.name.value_or( "" ) );
+            if( is_measured_depth_ )
+            {
+                abscissas_ = depths_;
+                return;
+            }
+            for( const auto point_id : geode::Indices{ points_ } )
+            {
+                abscissas_.push_back(
+                    point_id == 0
+                        ? 0.
+                        : abscissas_.back()
+                              + geode::Vector3D{ points_[point_id - 1],
+                                  points_[point_id] }
+                                  .length() );
+            }
+        }
+
+        [[nodiscard]] bool is_measured_depth() const
+        {
+            return is_measured_depth_;
+        }
+
+        [[nodiscard]] const std::vector< double >& abscissas() const
+        {
+            return abscissas_;
+        }
+
+        [[nodiscard]] const std::vector< double >& depths() const
+        {
+            return depths_;
+        }
+
+        [[nodiscard]] const geode::Point3D& point(
+            geode::index_t point_id ) const
+        {
+            return points_[point_id];
+        }
+
+        [[nodiscard]] bool contains( double depth ) const
+        {
+            return depth >= depths_.front() - geode::GLOBAL_EPSILON
+                   && depth <= depths_.back() + geode::GLOBAL_EPSILON;
+        }
+
+        /*!
+         * Index of the sample at the given depth.
+         */
+        [[nodiscard]] std::optional< geode::index_t > sample(
+            double depth ) const
+        {
+            const auto depth_it =
+                absl::c_lower_bound( depths_, depth - geode::GLOBAL_EPSILON );
+            if( depth_it != depths_.end()
+                && std::fabs( *depth_it - depth ) <= geode::GLOBAL_EPSILON )
+            {
+                return static_cast< geode::index_t >(
+                    std::distance( depths_.begin(), depth_it ) );
+            }
+            return std::nullopt;
+        }
+
+        /*!
+         * Abscissa of a measured depth inside the trajectory.
+         */
+        [[nodiscard]] double abscissa( double depth ) const
+        {
+            if( is_measured_depth_ )
+            {
+                return std::clamp( depth, depths_.front(), depths_.back() );
+            }
+            if( const auto sample_id = sample( depth ) )
+            {
+                return abscissas_[sample_id.value()];
+            }
+            const auto next = static_cast< geode::index_t >( std::distance(
+                depths_.begin(), absl::c_upper_bound( depths_, depth ) ) );
+            if( next == 0 )
+            {
+                return abscissas_.front();
+            }
+            if( next == depths_.size() )
+            {
+                return abscissas_.back();
+            }
+            const auto ratio = ( depth - depths_[next - 1] )
+                               / ( depths_[next] - depths_[next - 1] );
+            return abscissas_[next - 1]
+                   + ( ratio * ( abscissas_[next] - abscissas_[next - 1] ) );
+        }
+
+    private:
+        static geode::Point3D interpolate(
+            const WLWellData& data, double depth )
+        {
+            const auto& depths = data.trajectory.measured_depths;
+            const auto& points = data.trajectory.points;
+            auto next = static_cast< geode::index_t >( std::distance(
+                depths.begin(), absl::c_upper_bound( depths, depth ) ) );
+            next = std::clamp( next, geode::index_t{ 1 },
+                static_cast< geode::index_t >( depths.size() - 1 ) );
+            const auto delta = depths[next] - depths[next - 1];
+            const auto ratio =
+                delta > 0. ? ( depth - depths[next - 1] ) / delta : 0.;
+            return points[next - 1]
+                   + geode::Vector3D{ points[next - 1], points[next] } * ratio;
+        }
+
+        void add_log_samples( const WLWellData& data,
+            std::vector< std::pair< double, geode::Point3D > >& samples ) const
+        {
+            if( data.trajectory.points.size() < 2 )
+            {
+                return;
+            }
+            const auto& depths = data.trajectory.measured_depths;
+            std::vector< double > extra_depths;
+            for( const auto& log : data.logs )
+            {
+                for( const auto& record : log.records )
+                {
+                    const auto depth = record.first;
+                    if( std::isfinite( depth )
+                        && depth >= depths.front() - geode::GLOBAL_EPSILON
+                        && depth <= depths.back() + geode::GLOBAL_EPSILON )
+                    {
+                        extra_depths.push_back( depth );
+                    }
+                }
+            }
+            absl::c_sort( extra_depths );
+            extra_depths.erase(
+                std::unique( extra_depths.begin(), extra_depths.end(),
+                    []( double depth0, double depth1 ) {
+                        return std::fabs( depth1 - depth0 )
+                               <= geode::GLOBAL_EPSILON;
+                    } ),
+                extra_depths.end() );
+            for( const auto depth : extra_depths )
+            {
+                const auto trajectory_it = absl::c_lower_bound(
+                    depths, depth - geode::GLOBAL_EPSILON );
+                if( trajectory_it != depths.end()
+                    && std::fabs( *trajectory_it - depth )
+                           <= geode::GLOBAL_EPSILON )
+                {
+                    continue;
+                }
+                samples.emplace_back( depth, interpolate( data, depth ) );
+            }
+        }
+
+    private:
+        std::vector< double > depths_;
+        std::vector< double > abscissas_;
+        std::vector< geode::Point3D > points_;
+        bool is_measured_depth_{ false };
+    };
+
+    class WLWellBuilder
+    {
+    public:
+        explicit WLWellBuilder( const WLWellData& data )
+            : data_( data ), trajectory_( data )
+        {
+        }
+
+        geode::Well build()
+        {
+            const auto curve = build_curve();
+            const auto marker_abscissas = abscissas_of( data_.markers );
+            const auto zone_abscissas = abscissas_of( data_.zones );
+            std::vector< double > corner_abscissas;
+            for( const auto& marker : marker_abscissas )
+            {
+                corner_abscissas.push_back( marker.second );
+            }
+            for( const auto& zone : zone_abscissas )
+            {
+                corner_abscissas.push_back( zone.second.first );
+                corner_abscissas.push_back( zone.second.second );
+            }
+            geode::Well well{
+                trajectory_.is_measured_depth()
+                    ? geode::convert_curve_into_wire(
+                          *curve, corner_abscissas, trajectory_.abscissas() )
+                    : geode::convert_curve_into_wire( *curve, corner_abscissas )
+            };
+            geode::WellBuilder builder{ well };
+            if( data_.trajectory.name )
+            {
+                builder.set_name( data_.trajectory.name.value() );
+            }
+            geode::internal::add_horizons( well, builder, marker_abscissas );
+            std::vector< geode::internal::AbscissaInterval > intervals;
+            for( const auto& [name, bounds] : zone_abscissas )
+            {
+                intervals.push_back( { name, bounds.first, bounds.second } );
+            }
+            geode::internal::add_stratigraphic_units(
+                well, builder, intervals );
+            return well;
+        }
+
+    private:
+        [[nodiscard]] std::unique_ptr< geode::EdgedCurve3D > build_curve() const
+        {
+            auto curve = geode::EdgedCurve3D::create();
+            auto builder = geode::EdgedCurveBuilder3D::create( *curve );
+            for( const auto sample_id :
+                geode::Range{ trajectory_.depths().size() } )
+            {
+                const auto vertex_id =
+                    builder->create_point( trajectory_.point( sample_id ) );
+                if( sample_id != 0 )
+                {
+                    builder->create_edge( vertex_id - 1, vertex_id );
+                }
+            }
+            for( const auto& log : data_.logs )
+            {
+                auto attribute =
+                    geode::internal::create_log_attribute( *curve, log.name );
+                for( const auto& [depth, value] : log.records )
+                {
+                    if( const auto sample_id = trajectory_.sample( depth ) )
+                    {
+                        attribute->set_value( sample_id.value(), value );
+                    }
+                }
+            }
+            return curve;
+        }
+
+        [[nodiscard]] std::optional< double > abscissa_of(
+            std::string_view what, std::string_view name, double depth ) const
+        {
+            if( !std::isfinite( depth ) || !trajectory_.contains( depth ) )
+            {
+                geode::Logger::warning( "[WLWellInput] ", what, " ", name,
+                    " is outside of the Well trajectory, ignored" );
+                return std::nullopt;
+            }
+            return trajectory_.abscissa( depth );
+        }
+
+        [[nodiscard]] std::vector< std::pair< std::string, double > >
+            abscissas_of( const std::vector< WLMarker >& markers ) const
+        {
+            std::vector< std::pair< std::string, double > > result;
+            for( const auto& marker : markers )
+            {
+                if( const auto abscissa =
+                        abscissa_of( "Marker", marker.name, marker.depth ) )
+                {
+                    result.emplace_back( marker.name, abscissa.value() );
+                }
+            }
+            return result;
+        }
+
+        [[nodiscard]] std::vector<
+            std::pair< std::string, std::pair< double, double > > >
+            abscissas_of( const std::vector< WLZone >& zones ) const
+        {
+            std::vector< std::pair< std::string, std::pair< double, double > > >
+                result;
+            for( const auto& zone : zones )
+            {
+                const auto top = abscissa_of( "Zone", zone.name, zone.top );
+                const auto bottom =
+                    abscissa_of( "Zone", zone.name, zone.bottom );
+                if( top && bottom )
+                {
+                    result.push_back( { zone.name,
+                        { std::min( top.value(), bottom.value() ),
+                            std::max( top.value(), bottom.value() ) } } );
+                }
+            }
+            return result;
+        }
+
+    private:
+        const WLWellData& data_;
+        Trajectory trajectory_;
+    };
+} // namespace
+
+namespace geode::internal
+{
+    std::vector< Well > WLWellInput::read()
+    {
+        std::ifstream file{ to_string( this->filename() ), std::ios::binary };
+        OpenGeodeGeosciencesIOModelException::check_exception( file.good(),
+            nullptr, OpenGeodeException::TYPE::data,
+            "Error while opening file: ", this->filename() );
+        std::vector< Well > wells;
+        while( auto trajectory = read_wl_trajectory( file ) )
+        {
+            WLWellData data;
+            data.trajectory = std::move( trajectory.value() );
+            read_entries( file, data );
+            wells.push_back( WLWellBuilder{ data }.build() );
+        }
+        OpenGeodeGeosciencesIOModelException::check_exception( !wells.empty(),
+            nullptr, OpenGeodeException::TYPE::data,
+            "[WLWellInput] Cannot find Well in the file" );
+        return wells;
+    }
+
+    Percentage WLWellInput::is_loadable() const
+    {
+        std::ifstream file{ to_string( this->filename() ) };
+        if( goto_keyword_if_it_exists( file, "GOCAD Well" ) )
+        {
+            return Percentage{ 1 };
+        }
+        return Percentage{ 0 };
+    }
+} // namespace geode::internal

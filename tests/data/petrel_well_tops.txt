@@ -1,0 +1,19 @@
+# Petrel well tops, generated from the documented ASCII export layout
+VERSION 1
+BEGIN HEADER
+X
+Y
+Z
+TWT picked
+MD
+Well
+Surface
+END HEADER
+1000.0 2000.0 -475.0 -999 500.0 "Well A" "Top Chalk"
+1000.0 2000.0 -975.0 -999 1000.0 "Well A" "Base Chalk"
+1500.5 2100.25 -370.0 -999 400.0 "Well B" "Top Chalk"
+1500.5 2100.25 -999 -999 -999 "Well B" "Top Sand"
+1500.5 2100.25 -9999.0 -999 90000.0 "Well B" "Too Deep"
+1056340.4 6881075.2 0.0 -999 1000.0 TEST "Top Chalk"
+1056340.4 6881075.2 0.0 -999 3000.0 TEST "Base Chalk"
+0.0 0.0 0.0 -999 100.0 "Not Loaded" "Top Chalk"
