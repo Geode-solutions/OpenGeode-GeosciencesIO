@@ -42,6 +42,7 @@
 #include <geode/mesh/core/edged_curve.hpp>
 #include <geode/mesh/core/point_set.hpp>
 
+#include <geode/model/helpers/component_mesh_point3d.hpp>
 #include <geode/model/mixin/core/corner.hpp>
 #include <geode/model/mixin/core/line.hpp>
 
@@ -94,7 +95,8 @@ namespace
     {
         const auto& manager = mesh.coordinate_reference_system_manager3D();
         geode::OpenGeodeGeosciencesIOModelException::test(
-            manager.active_coordinate_reference_system_name() == "trajectory",
+            manager.active_coordinate_reference_system_name()
+                == geode::COMPONENT_MESH_3D_CRS_NAME,
             "The trajectory CRS should be active" );
         const auto vertex = vertex_at( mesh, abscissa );
         geode::OpenGeodeGeosciencesIOModelException::test(
@@ -214,7 +216,7 @@ namespace
                 && !well.is_stratigraphic_unit_item( *lines[2], unit_1 ),
             "Wrong StratigraphicUnit membership in well_a" );
 
-        // 3D positions through the "trajectory" CRS
+        // 3D positions through the 3D CRS COMPONENT_MESH_3D_CRS_NAME
         check_position(
             corners[0]->mesh(), 0., geode::Point3D{ { 100, 200, 0 } } );
         check_position(

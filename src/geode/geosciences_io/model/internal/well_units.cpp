@@ -41,6 +41,7 @@
 
 #include <geode/mesh/core/point_set.hpp>
 
+#include <geode/model/helpers/component_mesh_point3d.hpp>
 #include <geode/model/mixin/core/corner.hpp>
 #include <geode/model/mixin/core/line.hpp>
 
@@ -58,8 +59,6 @@
 
 namespace
 {
-    constexpr auto TRAJECTORY_CRS_NAME = "trajectory";
-
     template < typename Mesh, typename Builder >
     void assign_trajectory_info( const Mesh& mesh,
         Builder& builder,
@@ -69,7 +68,7 @@ namespace
         const auto* trajectory =
             dynamic_cast< const geode::AttributeCoordinateReferenceSystem3D* >(
                 &crs_manager.find_coordinate_reference_system(
-                    TRAJECTORY_CRS_NAME ) );
+                    geode::COMPONENT_MESH_3D_CRS_NAME ) );
         geode::OpenGeodeGeosciencesIOModelException::check_exception(
             trajectory != nullptr, nullptr,
             geode::OpenGeodeException::TYPE::data, "[WellUnits]",
@@ -78,11 +77,12 @@ namespace
             mesh.vertex_attribute_manager(), trajectory->attribute_id(), info );
         auto crs_builder =
             builder.coordinate_reference_system_manager_builder3D();
-        crs_builder.delete_coordinate_reference_system( TRAJECTORY_CRS_NAME );
+        crs_builder.delete_coordinate_reference_system(
+            geode::COMPONENT_MESH_3D_CRS_NAME );
         crs_builder.register_coordinate_reference_system(
-            TRAJECTORY_CRS_NAME, std::move( crs ) );
+            geode::COMPONENT_MESH_3D_CRS_NAME, std::move( crs ) );
         crs_builder.set_active_coordinate_reference_system(
-            TRAJECTORY_CRS_NAME );
+            geode::COMPONENT_MESH_3D_CRS_NAME );
     }
 
     bool line_is_in_interval( const geode::Line1D& line,
@@ -162,7 +162,7 @@ namespace geode::internal
                     &corner.mesh()
                         .coordinate_reference_system_manager3D()
                         .find_coordinate_reference_system(
-                            TRAJECTORY_CRS_NAME ) );
+                            geode::COMPONENT_MESH_3D_CRS_NAME ) );
             if( crs )
             {
                 return crs->info();

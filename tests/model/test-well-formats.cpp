@@ -44,6 +44,7 @@
 #include <geode/mesh/core/point_set.hpp>
 #include <geode/mesh/io/edged_curve_input.hpp>
 
+#include <geode/model/helpers/component_mesh_point3d.hpp>
 #include <geode/model/mixin/core/corner.hpp>
 #include <geode/model/mixin/core/line.hpp>
 
@@ -64,7 +65,8 @@ namespace
         const auto& mesh = corner.mesh();
         const auto& manager = mesh.coordinate_reference_system_manager3D();
         geode::OpenGeodeGeosciencesIOModelException::test(
-            manager.active_coordinate_reference_system_name() == "trajectory",
+            manager.active_coordinate_reference_system_name()
+                == geode::COMPONENT_MESH_3D_CRS_NAME,
             "The trajectory CRS should be active" );
         return manager.active_coordinate_reference_system().point( 0 );
     }

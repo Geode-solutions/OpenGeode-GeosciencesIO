@@ -73,17 +73,17 @@
  * }
  * Each record of drillholes_df is a vertex of the drillhole named by the
  * value of its drillhole key. Each drillhole is a Well named after the
- * drillhole, its trajectory (3D "trajectory" CRS) is made of the records of
- * the drillhole in file order. The numeric values of the records are logs,
- * stored as vertex attributes of the Lines, the string values are ignored.
- * Records without drillhole or without numeric x, y and z are skipped.
+ * drillhole, its trajectory (3D CRS geode::COMPONENT_MESH_3D_CRS_NAME) is made
+ * of the records of the drillhole in file order. The numeric values of the
+ * records are logs, stored as vertex attributes of the Lines, the string values
+ * are ignored. Records without drillhole or without numeric x, y and z are
+ * skipped.
  */
 namespace
 {
     constexpr auto DRILLHOLES_KEY = "drillholes_df";
     constexpr auto DRILLHOLE_COLUMN_KEY = "drillhole_col_name";
     constexpr auto DEFAULT_DRILLHOLE_COLUMN = "drillhole";
-    constexpr auto TRAJECTORY_CRS_NAME = "trajectory";
     constexpr auto WELL_LOG_PREFIX = "[JSONWellInput]";
 
     geode::internal::JSONRecords parse_drillholes( std::string_view filename,
