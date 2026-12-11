@@ -59,7 +59,10 @@
  *   "grid_site_name": "<attribute>", (optional, attribute read as bool)
  *   ...                              (other keys are ignored)
  * }
- * Each record of grid_df is a grid vertex, records can be in any order.
+ * Each record of grid_df is a grid cell center, its values are the values of
+ * this cell. Records can be in any order. Along each axis, the cell length is
+ * the spacing between consecutive distinct coordinates (1 if there is only one
+ * distinct coordinate).
  * String values of the records are ignored.
  */
 namespace
@@ -83,13 +86,18 @@ namespace
     }
 
     /*
-     * Distinct values of a grid axis, regularly spaced
+     * Distinct cell center values of a grid axis, regularly spaced
      */
     struct AxisDiscretization
     {
-        double origin{ 0 };
+        double first_center{ 0 };
         double cell_length{ 1 };
-        geode::index_t nb_vertices{ 1 };
+        geode::index_t nb_cells{ 1 };
+
+        [[nodiscard]] double origin() const
+        {
+            return first_center - cell_length / 2;
+        }
     };
 
     AxisDiscretization compute_axis_discretization(
@@ -103,20 +111,22 @@ namespace
                           } ),
             values.end() );
         AxisDiscretization discretization;
-        discretization.origin = values.front();
-        discretization.nb_vertices =
+        discretization.first_center = values.front();
+        discretization.nb_cells =
             static_cast< geode::index_t >( values.size() );
-        if( discretization.nb_vertices < 2 )
+        if( discretization.nb_cells < 2 )
         {
+            geode::Logger::warning( GRID_LOG_PREFIX, " Single cell along ",
+                COORDINATE_KEYS[axis], ", cell length defaults to 1" );
             return discretization;
         }
         discretization.cell_length = ( values.back() - values.front() )
-                                     / ( discretization.nb_vertices - 1 );
-        for( const auto vertex : geode::Indices{ values } )
+                                     / ( discretization.nb_cells - 1 );
+        for( const auto cell : geode::Indices{ values } )
         {
             geode::OpenGeodeGeosciencesIOMeshException::check_exception(
-                std::fabs( values[vertex] - discretization.origin
-                           - vertex * discretization.cell_length )
+                std::fabs( values[cell] - discretization.first_center
+                           - cell * discretization.cell_length )
                     <= geode::GLOBAL_EPSILON,
                 nullptr, geode::OpenGeodeException::TYPE::data, GRID_LOG_PREFIX,
                 " Coordinates along ", COORDINATE_KEYS[axis],
@@ -154,12 +164,12 @@ namespace
 
         geode::LightRegularGrid3D read_file()
         {
-            check_number_of_vertices();
+            check_number_of_cells();
             geode::LightRegularGrid3D grid{ origin(), cells_number(),
                 cells_length() };
             set_grid_name( grid );
             set_grid_coordinate_system( grid );
-            read_attributes( grid, record_vertices( grid ) );
+            read_attributes( grid, record_cells( grid ) );
             return grid;
         }
 
@@ -177,38 +187,37 @@ namespace
                 grid, crs_name, std::move( info.value() ) );
         }
 
-        void check_number_of_vertices() const
+        void check_number_of_cells() const
         {
-            std::uint64_t nb_vertices{ 1 };
+            std::uint64_t nb_cells{ 1 };
             for( const auto& axis : axes_ )
             {
                 // Each factor is at most the number of records, stopping
                 // as soon as the product exceeds it prevents any overflow
-                nb_vertices *= axis.nb_vertices;
-                if( nb_vertices > records_.nb_records )
+                nb_cells *= axis.nb_cells;
+                if( nb_cells > records_.nb_records )
                 {
                     break;
                 }
             }
             geode::OpenGeodeGeosciencesIOMeshException::check_exception(
-                nb_vertices == records_.nb_records, nullptr,
+                nb_cells == records_.nb_records, nullptr,
                 geode::OpenGeodeException::TYPE::data, GRID_LOG_PREFIX,
                 " Number of records (", records_.nb_records,
-                ") does not match the number of grid vertices (",
-                axes_[0].nb_vertices, " x ", axes_[1].nb_vertices, " x ",
-                axes_[2].nb_vertices, ")" );
+                ") does not match the number of grid cells (",
+                axes_[0].nb_cells, " x ", axes_[1].nb_cells, " x ",
+                axes_[2].nb_cells, ")" );
         }
 
         [[nodiscard]] geode::Point3D origin() const
         {
-            return geode::Point3D{ { axes_[0].origin, axes_[1].origin,
-                axes_[2].origin } };
+            return geode::Point3D{ { axes_[0].origin(), axes_[1].origin(),
+                axes_[2].origin() } };
         }
 
         [[nodiscard]] std::array< geode::index_t, 3 > cells_number() const
         {
-            return { axes_[0].nb_vertices - 1, axes_[1].nb_vertices - 1,
-                axes_[2].nb_vertices - 1 };
+            return { axes_[0].nb_cells, axes_[1].nb_cells, axes_[2].nb_cells };
         }
 
         [[nodiscard]] std::array< double, 3 > cells_length() const
@@ -217,39 +226,39 @@ namespace
                 axes_[2].cell_length };
         }
 
-        [[nodiscard]] geode::index_t vertex_index_along_axis(
+        [[nodiscard]] geode::index_t cell_index_along_axis(
             geode::index_t record_id, geode::local_index_t axis ) const
         {
             const auto& discretization = axes_[axis];
             return static_cast< geode::index_t >(
                 std::lround( ( records_.coordinates[axis][record_id]
-                                 - discretization.origin )
+                                 - discretization.first_center )
                              / discretization.cell_length ) );
         }
 
         /*
-         * Grid vertex of each record, checking that records and grid vertices
+         * Grid cell of each record, checking that records and grid cells
          * are in one-to-one correspondence
          */
-        [[nodiscard]] std::vector< geode::index_t > record_vertices(
+        [[nodiscard]] std::vector< geode::index_t > record_cells(
             const geode::LightRegularGrid3D& grid ) const
         {
-            std::vector< geode::index_t > vertices( records_.nb_records );
-            std::vector< bool > visited( grid.nb_grid_vertices(), false );
+            std::vector< geode::index_t > cells( records_.nb_records );
+            std::vector< bool > visited( grid.nb_cells(), false );
             for( const auto record_id : geode::Range{ records_.nb_records } )
             {
-                const auto vertex = grid.vertex_index(
-                    { vertex_index_along_axis( record_id, 0 ),
-                        vertex_index_along_axis( record_id, 1 ),
-                        vertex_index_along_axis( record_id, 2 ) } );
+                const auto cell =
+                    grid.cell_index( { cell_index_along_axis( record_id, 0 ),
+                        cell_index_along_axis( record_id, 1 ),
+                        cell_index_along_axis( record_id, 2 ) } );
                 geode::OpenGeodeGeosciencesIOMeshException::check_exception(
-                    !visited[vertex], nullptr,
+                    !visited[cell], nullptr,
                     geode::OpenGeodeException::TYPE::data, GRID_LOG_PREFIX,
-                    " Record ", record_id, " duplicates grid vertex ", vertex );
-                visited[vertex] = true;
-                vertices[record_id] = vertex;
+                    " Record ", record_id, " duplicates grid cell ", cell );
+                visited[cell] = true;
+                cells[record_id] = cell;
             }
-            return vertices;
+            return cells;
         }
 
         [[nodiscard]] absl::flat_hash_set< std::string >
@@ -276,10 +285,10 @@ namespace
         }
 
         void read_attributes( geode::LightRegularGrid3D& grid,
-            absl::Span< const geode::index_t > vertices ) const
+            absl::Span< const geode::index_t > cells ) const
         {
             const auto bool_names = bool_attribute_names();
-            auto& manager = grid.grid_vertex_attribute_manager();
+            auto& manager = grid.cell_attribute_manager();
             for( const auto& [name, values] : records_.attributes )
             {
                 if( bool_names.contains( name ) )
@@ -291,7 +300,7 @@ namespace
                             manager, name, std::move( default_values ) );
                     for( const auto& [record_id, value] : values )
                     {
-                        attribute->set_value( vertices[record_id], value != 0 );
+                        attribute->set_value( cells[record_id], value != 0 );
                     }
                     continue;
                 }
@@ -300,7 +309,7 @@ namespace
                         manager, name );
                 for( const auto& [record_id, value] : values )
                 {
-                    attribute->set_value( vertices[record_id], value );
+                    attribute->set_value( cells[record_id], value );
                 }
             }
         }

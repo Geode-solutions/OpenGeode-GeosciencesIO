@@ -26,7 +26,7 @@ solver options, defaults, allowed values and bounds as Python values."""
 import geode_test_env
 
 import opengeode
-import opengeode_geosciences_py_simulation as simulation
+from opengeode_geosciences import simulation
 import opengeode_geosciencesio
 
 
