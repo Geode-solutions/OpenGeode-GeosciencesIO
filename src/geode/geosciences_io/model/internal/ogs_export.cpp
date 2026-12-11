@@ -763,6 +763,10 @@ namespace geode::internal
     {
         const auto nb_cells = bulk().nb_polyhedra();
         material_ids_.resize( nb_cells );
+        if( this->problem() != nullptr )
+        {
+            materials_ = ordered_materials( *this->problem() );
+        }
         // Materials are ignored without flow: a single medium
         if( process() == OGS_PROCESS::small_deformation )
         {
@@ -926,14 +930,11 @@ namespace geode::internal
     void OgsExporterImpl< Model >::compute_solid_heat_capacity(
         absl::Span< const double > grain_densities )
     {
-        const auto& materials = this->problem()->materials();
         std::vector< double > capacities;
         capacities.reserve( grain_densities.size() );
         for( const auto cell : Indices{ grain_densities } )
         {
-            const auto& thermal =
-                materials[static_cast< index_t >( material_ids_[cell] )]
-                    .thermal;
+            const auto& thermal = cell_material( cell ).thermal;
             const auto volumetric =
                 thermal ? thermal->volumetric_heat_capacity : 0.;
             // A zero density with heat capacity is refused by the checker
@@ -1013,15 +1014,14 @@ namespace geode::internal
             storage_.emplace();
             for( const auto cell : Indices{ porosity_.value() } )
             {
-                const auto& material =
-                    problem.materials()[static_cast< index_t >(
-                        material_ids_[cell] )];
+                const auto& material = cell_material( cell );
                 storage_->push_back( ogs_storage(
                     porosity_.value()[cell], material.pore_compressibility ) );
             }
         }
         const auto assignment = assign_region_initial_conditions(
             problem, this->model(), regions_, "OGS" );
+        const auto conditions = ordered_initial_conditions( problem );
         const auto is_thermal = has_temperature( process().value() );
         std::vector< index_t > cell_conditions;
         cell_conditions.reserve( bulk().nb_polyhedra() );
@@ -1037,7 +1037,7 @@ namespace geode::internal
                 " has no initial condition." );
             const auto& condition =
                 dynamic_cast< const UniformInitialCondition& >(
-                    problem.initial_condition( condition_id.value() ) );
+                    conditions[condition_id.value()].get() );
             cell_pressures_.push_back( condition.pressure() );
             cell_conditions.push_back( condition_id.value() );
             if( is_thermal )
@@ -1077,9 +1077,8 @@ namespace geode::internal
             dynamic_cast< const MultiphaseFlow& >( problem.flow() ).basis();
         const auto saturation = water_saturation(
             fluid, basis, composition, cell_pressures_[cell] );
-        const auto& material =
-            problem.materials()[static_cast< index_t >( material_ids_[cell] )];
-        return capillary_pressure( *material.capillary_pressure, saturation );
+        return capillary_pressure(
+            *cell_material( cell ).capillary_pressure, saturation );
     }
 
     template < typename Model >
@@ -1090,13 +1089,14 @@ namespace geode::internal
         const auto& fluid =
             dynamic_cast< const DeadOilFluid& >( problem.fluid() );
         const auto water = phase_component( fluid, PHASE::water ).value();
+        const auto conditions = ordered_initial_conditions( problem );
         std::vector< double > capillary_pressures;
         capillary_pressures.reserve( cell_conditions.size() );
         for( const auto cell : Indices{ cell_conditions } )
         {
             const auto& condition =
                 dynamic_cast< const UniformInitialCondition& >(
-                    problem.initial_condition( cell_conditions[cell] ) );
+                    conditions[cell_conditions[cell]].get() );
             capillary_pressures.push_back( cell_capillary_pressure(
                 { cell, condition.composition()[water] } ) );
         }
@@ -1205,6 +1205,13 @@ namespace geode::internal
         return this->problem() != nullptr
                && ogs_process( *this->problem() )
                       == OGS_PROCESS::two_phase_flow_pp;
+    }
+
+    template < typename Model >
+    const Material& OgsExporterImpl< Model >::cell_material(
+        index_t cell ) const
+    {
+        return materials_[static_cast< index_t >( material_ids_[cell] )];
     }
 
     template < typename Model >
@@ -1497,11 +1504,11 @@ namespace geode::internal
     template < typename Model >
     void OgsExporterImpl< Model >::build_heat_source_meshes()
     {
-        const auto heat_sources = this->problem()->heat_sources();
-        for( const auto heat_source_id : Indices{ heat_sources } )
+        for( const auto& [heat_source_id, heat_source] :
+            this->problem()->heat_sources() )
         {
             heat_source_meshes_.push_back(
-                heat_sources[heat_source_id].block
+                heat_source.block
                     ? build_block_heat_source_mesh( heat_source_id )
                     : build_point_heat_source_mesh( heat_source_id ) );
         }
@@ -1510,9 +1517,9 @@ namespace geode::internal
     // The points are given to the exporter: checked by the OGS checker
     template < typename Model >
     OgsHeatSourceMesh OgsExporterImpl< Model >::build_point_heat_source_mesh(
-        index_t heat_source_id ) const
+        const uuid& heat_source_id ) const
     {
-        const auto& name = this->problem()->heat_sources()[heat_source_id].name;
+        const auto& name = this->problem()->heat_source( heat_source_id ).name;
         const auto names = this->heat_source_names();
         const auto points = static_cast< index_t >(
             absl::c_find( names, name ) - names.begin() );
@@ -1530,9 +1537,9 @@ namespace geode::internal
     // The Block is a Block of the model: checked by the regions checks
     template < typename Model >
     OgsHeatSourceMesh OgsExporterImpl< Model >::build_block_heat_source_mesh(
-        index_t heat_source_id ) const
+        const uuid& heat_source_id ) const
     {
-        const auto& source = this->problem()->heat_sources()[heat_source_id];
+        const auto& source = this->problem()->heat_source( heat_source_id );
         const auto offsets = solid_->block_polyhedra_offsets();
         index_t block_index{ 0 };
         for( const auto& block : solid_model().blocks() )

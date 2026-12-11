@@ -400,7 +400,7 @@ namespace
 
         void check_material_names()
         {
-            for( const auto& material : problem_.materials() )
+            for( const auto& [material_id, material] : problem_.materials() )
             {
                 if( !geode::internal::ogs_naming().is_valid_name(
                         material.name ) )
@@ -428,7 +428,7 @@ namespace
         {
             const auto is_thermal = geode::internal::has_temperature(
                 geode::internal::ogs_process( problem_ ).value() );
-            for( const auto& source : problem_.source_terms() )
+            for( const auto& [source_id, source] : problem_.source_terms() )
             {
                 if( well_names )
                 {
@@ -455,7 +455,7 @@ namespace
         void check_heat_sources(
             std::optional< absl::Span< const std::string > > names )
         {
-            for( const auto& source : problem_.heat_sources() )
+            for( const auto& [source_id, source] : problem_.heat_sources() )
             {
                 if( !geode::internal::ogs_naming().is_valid_name(
                         source.name ) )
@@ -479,7 +479,7 @@ namespace
             if( names )
             {
                 geode::internal::check_heat_source_points(
-                    problem_.heat_sources(), names.value(), report_ );
+                    problem_, names.value(), report_ );
             }
         }
 
@@ -490,7 +490,7 @@ namespace
                 add_issue( "Source terms",
                     "source terms in two-phase flow are ", NOT_YET );
             }
-            for( const auto& material : problem_.materials() )
+            for( const auto& [material_id, material] : problem_.materials() )
             {
                 const auto subject =
                     geode::internal::material_subject( material.name );
@@ -503,11 +503,7 @@ namespace
                 }
                 if( material.relative_permeability )
                 {
-                    check_law( subject, [&material] {
-                        geode_unused(
-                            geode::internal::relative_permeability_curves(
-                                *material.relative_permeability ) );
-                    } );
+                    check_law( subject, *material.relative_permeability );
                 }
                 if( !material.capillary_pressure )
                 {
@@ -521,25 +517,43 @@ namespace
                     report_.add_issue( std::move( issue ) );
                     continue;
                 }
-                check_law( subject, [&material] {
-                    geode_unused( geode::internal::saturation_curve(
-                        *material.capillary_pressure ) );
-                } );
+                check_law( subject, *material.capillary_pressure );
             }
         }
 
-        template < typename Conversion >
-        void check_law( const std::string& subject, Conversion conversion )
+        void check_law( const std::string& subject,
+            const geode::RelativePermeability& relative_permeability )
         {
             try
             {
-                conversion();
+                geode_unused( geode::internal::relative_permeability_curves(
+                    relative_permeability ) );
             }
             catch( const geode::OpenGeodeException& exception )
             {
-                add_issue( subject,
-                    absl::StripPrefix( exception.what(), "[OgsExporter] " ) );
+                add_law_issue( subject, exception );
             }
+        }
+
+        void check_law( const std::string& subject,
+            const geode::CapillaryPressure& capillary_pressure )
+        {
+            try
+            {
+                geode_unused(
+                    geode::internal::saturation_curve( capillary_pressure ) );
+            }
+            catch( const geode::OpenGeodeException& exception )
+            {
+                add_law_issue( subject, exception );
+            }
+        }
+
+        void add_law_issue( const std::string& subject,
+            const geode::OpenGeodeException& exception )
+        {
+            add_issue( subject,
+                absl::StripPrefix( exception.what(), "[OgsExporter] " ) );
         }
 
         void check_solver_options()
@@ -775,7 +789,7 @@ namespace geode::internal
                 continue;
             }
             const auto& thermal =
-                problem().materials()[material->second].thermal;
+                problem().material( material->second ).thermal;
             if( !thermal || thermal->volumetric_heat_capacity <= 0.
                 || is_positive_everywhere(
                     model(), block, PHYSICAL_PROPERTY_NAME::grain_density ) )

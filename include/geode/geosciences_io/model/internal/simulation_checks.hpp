@@ -31,7 +31,7 @@
 
 namespace geode
 {
-    struct HeatSource;
+    class PhysicalProblem;
     struct SourceTerm;
 } // namespace geode
 
@@ -46,7 +46,7 @@ namespace geode::internal
     /// Adds a warning for each heat source point set given to the exporter
     /// (names) that the export ignores: points named after no heat source,
     /// or after a heat source in a Block
-    void check_heat_source_points( absl::Span< const HeatSource > heat_sources,
+    void check_heat_source_points( const PhysicalProblem& problem,
         absl::Span< const std::string > names,
         SimulationReport& report );
 } // namespace geode::internal

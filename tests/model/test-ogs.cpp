@@ -1001,12 +1001,12 @@ void add_mechanics( geode::PhysicalProblem& problem )
 {
     geode::PhysicalProblemBuilder builder{ problem };
     builder.set_solid_mechanics( geode::SolidMechanics{} );
-    for( const auto material_id : geode::Indices{ problem.materials() } )
+    const auto materials = problem.materials();
+    for( auto [material_id, material] : materials )
     {
-        auto material = problem.materials()[material_id];
         material.pore_compressibility = 0.;
         material.reference_pressure = 0.;
-        builder.set_material( material_id, material );
+        builder.set_material( material_id, std::move( material ) );
     }
 }
 
@@ -1221,9 +1221,10 @@ void test_ogs_checker_refusals()
     }
     {
         auto problem = two_phase_problem();
-        auto material = problem.materials()[0];
+        auto material = problem.materials().begin()->second;
         material.capillary_pressure.reset();
-        geode::PhysicalProblemBuilder{ problem }.set_material( 0, material );
+        geode::PhysicalProblemBuilder{ problem }.set_material(
+            problem.materials().begin()->first, material );
         check_refused( problem, model, "needs a capillary pressure" );
     }
     {
@@ -1234,7 +1235,7 @@ void test_ogs_checker_refusals()
     }
     {
         auto problem = two_phase_problem();
-        auto material = problem.materials()[0];
+        auto material = problem.materials().begin()->second;
         geode::TwoPhaseCapillaryPressureTable table;
         table.pressure.saturations = { 0.2, 0.5, 0.9 };
         table.pressure.values = { 1e4, 2e4, 0. };
@@ -1243,7 +1244,8 @@ void test_ogs_checker_refusals()
                 std::vector< geode::PHASE >{
                     geode::PHASE::water, geode::PHASE::oil },
                 std::vector< geode::TwoPhaseCapillaryPressureTable >{ table } );
-        geode::PhysicalProblemBuilder{ problem }.set_material( 0, material );
+        geode::PhysicalProblemBuilder{ problem }.set_material(
+            problem.materials().begin()->first, material );
         check_refused( problem, model, "must strictly decrease" );
     }
     {
@@ -1309,12 +1311,12 @@ void test_ogs_invalid_names()
         geode::PHYSICAL_PROPERTY_NAME::boundary_pressure, 1e7 );
     auto problem = single_phase_problem( 0. );
     geode::PhysicalProblemBuilder builder{ problem };
-    auto material = problem.materials()[0];
+    auto material = problem.materials().begin()->second;
     material.name = "a b";
-    builder.set_material( 0, material );
+    builder.set_material( problem.materials().begin()->first, material );
     check_refused( problem, model, "a b" );
     material.name = "rock";
-    builder.set_material( 0, material );
+    builder.set_material( problem.materials().begin()->first, material );
     builder.add_source_term( { "w/1", "water", 1. } );
     check_refused( problem, model, "w/1" );
 }
@@ -1797,9 +1799,10 @@ void test_ogs_ht_missing_thermal()
 {
     const auto model = picasso_with_boundary();
     auto problem = thermal_problem();
-    auto rock = problem.materials()[0];
+    auto rock = problem.materials().begin()->second;
     rock.thermal.reset();
-    geode::PhysicalProblemBuilder{ problem }.set_material( 0, rock );
+    geode::PhysicalProblemBuilder{ problem }.set_material(
+        problem.materials().begin()->first, rock );
     std::string message;
     std::optional< geode::OpenGeodeException::TYPE > type;
     try
@@ -2533,8 +2536,9 @@ void test_ogs_structural_model_materials()
     auto problem = single_phase_problem( 0. );
     auto unit_material = rock_material( "unit" );
     unit_material.regions = { unit_id };
-    const auto unit_index =
-        geode::PhysicalProblemBuilder{ problem }.add_material( unit_material );
+    geode::PhysicalProblemBuilder{ problem }.add_material( unit_material );
+    // MaterialIDs are the positions of the materials, the unit one is last
+    const auto unit_index = problem.materials().size() - 1;
     std::filesystem::remove_all( "ogs_units" );
     geode::StructuralModelOgsExporter exporter{ model, "ogs_units" };
     exporter.set_physical_problem( problem );
@@ -2592,7 +2596,7 @@ double expected_capillary_pressure(
     const auto saturation = geode::internal::water_saturation(
         fluid, geode::COMPOSITION_BASIS::mass, composition, 1e7 );
     return geode::internal::capillary_pressure(
-        *problem.materials()[0].capillary_pressure, saturation );
+        *problem.materials().begin()->second.capillary_pressure, saturation );
 }
 
 void test_ogs_two_phase_project()
@@ -2684,9 +2688,10 @@ void test_ogs_two_phase_permeability()
 {
     const auto model = two_hexahedra_brep();
     auto problem = varying_oil_problem();
-    auto material = problem.materials()[0];
+    auto material = problem.materials().begin()->second;
     material.permeability = std::array< double, 3 >{ 1e-13, 1e-13, 1e-13 };
-    geode::PhysicalProblemBuilder{ problem }.set_material( 0, material );
+    geode::PhysicalProblemBuilder{ problem }.set_material(
+        problem.materials().begin()->first, material );
     const auto project =
         export_project( model, problem, "ogs_two_phase_permeability" );
     const auto property =
@@ -2697,7 +2702,8 @@ void test_ogs_two_phase_permeability()
                == std::vector< double >{ 1e-13 },
         "Two-phase permeability is a scalar" );
     material.permeability = std::array< double, 3 >{ 1e-13, 1e-13, 1e-14 };
-    geode::PhysicalProblemBuilder{ problem }.set_material( 0, material );
+    geode::PhysicalProblemBuilder{ problem }.set_material(
+        problem.materials().begin()->first, material );
     check_refused( problem, model, "isotropic permeability" );
 
     auto field_model = two_hexahedra_brep();
@@ -2838,14 +2844,15 @@ void test_ogs_zero_entry_pressure()
 {
     auto model = picasso_with_boundary();
     auto problem = two_phase_problem();
-    auto material = problem.materials()[0];
+    auto material = problem.materials().begin()->second;
     material.capillary_pressure =
         std::make_shared< geode::BrooksCoreyCapillaryPressure >(
             std::vector< geode::PHASE >{
                 geode::PHASE::water, geode::PHASE::oil },
             std::vector< double >{ 0.1, 0.2 }, std::vector< double >{ 0., 0. },
             std::vector< double >{ 2., 2. } );
-    geode::PhysicalProblemBuilder{ problem }.set_material( 0, material );
+    geode::PhysicalProblemBuilder{ problem }.set_material(
+        problem.materials().begin()->first, material );
     check_refused( problem, model, "entry pressure" );
 }
 
@@ -3631,6 +3638,86 @@ void test_ogs_heat_source_table()
         "The curve gives the powers (W) at the times (s)" );
 }
 
+// Removing a material or a heat source keeps the ids of the others: the
+// exported MaterialIDs stay the contiguous positions of the remaining
+// materials, and each heat source keeps its own mesh
+void test_ogs_removed_items()
+{
+    const auto model = picasso_with_boundary();
+    auto problem = single_phase_problem( 4.5e-10 );
+    geode::PhysicalProblemBuilder builder{ problem };
+    auto blocks = model.blocks().begin();
+    const auto first_block = ( *blocks ).id();
+    ++blocks;
+    const auto second_block = ( *blocks ).id();
+    auto middle = rock_material( "middle" );
+    middle.regions = { first_block };
+    const auto middle_id = builder.add_material( middle );
+    auto last = rock_material( "last" );
+    last.regions = { second_block };
+    last.permeability = std::array< double, 3 >{ 7e-13, 7e-13, 7e-13 };
+    const auto last_id = builder.add_material( last );
+    builder.remove_material( middle_id );
+    check( problem.material( last_id ).name == "last",
+        "The last material keeps its id" );
+    const auto project = export_project( model, problem, "ogs_removed" );
+    check( project.select_nodes( "//media/medium" ).size() == 2,
+        "One medium per remaining material" );
+    const auto permeability = select( project,
+        "//media/medium[@id='1']/properties/property[name='permeability']" );
+    check( text( parameter(
+               project, text( permeability.child( "parameter_name" ) ) )
+                   .child( "values" ) )
+               == "7e-13 7e-13 7e-13",
+        "Medium 1 is the last material" );
+    const auto material_ids = read_vtu_values< std::int32_t >(
+        "ogs_removed/ogs_removed.vtu", "MaterialIDs" );
+    geode::index_t cell{ 0 };
+    for( const auto& block : model.blocks() )
+    {
+        const std::int32_t expected = block.id() == second_block ? 1 : 0;
+        for( const auto polyhedron :
+            geode::Range{ block.mesh().nb_polyhedra() } )
+        {
+            geode_unused( polyhedron );
+            check( material_ids[cell] == expected,
+                "The cells of the second Block get the last material, the "
+                "others the default one" );
+            cell++;
+        }
+    }
+
+    const auto grid = grid_brep();
+    auto thermal = thermal_problem();
+    geode::PhysicalProblemBuilder thermal_builder{ thermal };
+    const auto& grid_block = ( *grid.blocks().begin() ).id();
+    thermal_builder.add_heat_source( { "a", grid_block, {}, { 100. } } );
+    const auto removed_heat =
+        thermal_builder.add_heat_source( { "b", grid_block, {}, { 200. } } );
+    thermal_builder.add_heat_source( { "c", grid_block, {}, { 300. } } );
+    thermal_builder.remove_heat_source( removed_heat );
+    const auto heat_project =
+        export_project( grid, thermal, "ogs_removed_heat" );
+    for( const auto& [name, power] :
+        std::array< std::pair< std::string_view, double >, 2 >{
+            { { "a", 100. }, { "c", 300. } } } )
+    {
+        const auto source = temperature_source(
+            heat_project, absl::StrCat( "ogs_removed_heat_heat_", name ) );
+        check(
+            static_cast< bool >( source ), "Kept heat sources are exported" );
+        const auto density = std::stod(
+            text( parameter( heat_project, text( source.child( "parameter" ) ) )
+                    .child( "value" ) ) );
+        check( std::fabs( density * 1.5 - power ) <= 1e-12 * power,
+            "Each kept heat source exports its own power" );
+    }
+    check( !temperature_source( heat_project, "ogs_removed_heat_heat_b" )
+               && !std::filesystem::exists(
+                   "ogs_removed_heat/ogs_removed_heat_heat_b.vtu" ),
+        "The removed heat source is not exported" );
+}
+
 void test_ogs_heat_source_points_missing()
 {
     const auto model = picasso_with_boundary();
@@ -3750,6 +3837,7 @@ int main()
         test_ogs_heat_source_skewed_block();
         test_ogs_heat_source_table();
         test_ogs_heat_source_points_missing();
+        test_ogs_removed_items();
         test_ogs_thm_heat_source();
         geode::Logger::info( "TEST SUCCESS" );
         return 0;

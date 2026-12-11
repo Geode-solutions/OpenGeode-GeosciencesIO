@@ -233,10 +233,10 @@ def thermo_hydro_mechanics_problem(model, block_id):
     problem = thermal_problem(model)
     builder = geosciences.PhysicalProblemBuilder(problem)
     builder.set_solid_mechanics(geosciences.SolidMechanics())
-    rock = problem.materials()[0]
+    rock_id, rock = next(iter(problem.materials().items()))
     rock.pore_compressibility = 0.0
     rock.reference_pressure = 0.0
-    builder.set_material(material_id=0, material=rock)
+    builder.set_material(material_id=rock_id, material=rock)
     builder.add_heat_source(
         geosciences.HeatSource(name="canister", block=block_id, times=[], powers=[1000.0])
     )

@@ -46,6 +46,7 @@
 #include <geode/geosciences/simulation/core/schedule.hpp>
 #include <geode/geosciences/simulation/core/source_term.hpp>
 
+#include <geode/geosciences_io/model/internal/simulation_regions.hpp>
 #include <geode/geosciences_io/model/internal/simulation_xml.hpp>
 
 namespace
@@ -337,10 +338,11 @@ namespace
                 medium.append_child( "properties" );
                 return;
             }
-            for( const auto material_id :
-                geode::Indices{ problem_.materials() } )
+            const auto materials =
+                geode::internal::ordered_materials( problem_ );
+            for( const auto material_id : geode::Indices{ materials } )
             {
-                const auto& material = problem_.materials()[material_id];
+                const geode::Material& material = materials[material_id];
                 auto medium = media.append_child( "medium" );
                 medium.append_attribute( "id" ).set_value( material_id );
                 auto phases = medium.append_child( "phases" );
@@ -774,10 +776,11 @@ namespace
                 write_mechanics_media( media );
                 return;
             }
-            for( const auto material_id :
-                geode::Indices{ problem_.materials() } )
+            const auto materials =
+                geode::internal::ordered_materials( problem_ );
+            for( const auto material_id : geode::Indices{ materials } )
             {
-                const auto& material = problem_.materials()[material_id];
+                const geode::Material& material = materials[material_id];
                 auto medium = media.append_child( "medium" );
                 medium.append_attribute( "id" ).set_value( material_id );
                 auto phases = medium.append_child( "phases" );
@@ -1055,10 +1058,10 @@ namespace
         void add_source_terms( pugi::xml_node& variable )
         {
             auto sources = variable.append_child( "source_terms" );
-            for( const auto source_id :
-                geode::Indices{ problem_.source_terms() } )
+            geode::index_t nb_sources{ 0 };
+            for( const auto& [source_id, source] : problem_.source_terms() )
             {
-                const auto& source = problem_.source_terms()[source_id];
+                const auto source_position = nb_sources++;
                 const geode::internal::OgsWellMesh* well{ nullptr };
                 for( const auto& candidate : context_.wells )
                 {
@@ -1074,7 +1077,7 @@ namespace
                         source.well, " is ignored: the well has no vertex." );
                     continue;
                 }
-                const auto name = absl::StrCat( "source_", source_id );
+                const auto name = absl::StrCat( "source_", source_position );
                 add_constant_parameter( name,
                     source.rate
                         / static_cast< double >( well->mesh.points.size() ) );
@@ -1164,7 +1167,7 @@ namespace
             for( const auto& heat_mesh : context_.heat_sources )
             {
                 const auto& source =
-                    problem_.heat_sources()[heat_mesh.heat_source];
+                    problem_.heat_source( heat_mesh.heat_source );
                 const auto divisor =
                     source.block
                         ? heat_mesh.volume
@@ -1239,15 +1242,15 @@ namespace
         [[nodiscard]] bool has_heat_curves() const
         {
             return absl::c_any_of(
-                problem_.heat_sources(), []( const geode::HeatSource& source ) {
-                    return !source.times.empty();
+                problem_.heat_sources(), []( const auto& source ) {
+                    return !source.second.times.empty();
                 } );
         }
 
         // Power (W) of each time (s)
         void write_heat_curves( pugi::xml_node& curves ) const
         {
-            for( const auto& source : problem_.heat_sources() )
+            for( const auto& [source_id, source] : problem_.heat_sources() )
             {
                 if( !source.times.empty() )
                 {
@@ -1264,10 +1267,11 @@ namespace
             const auto oil = geode::internal::oil_curves( fluid );
             add_curve( curves, "oil_density", oil[0] );
             add_curve( curves, "oil_viscosity", oil[1] );
-            for( const auto material_id :
-                geode::Indices{ problem_.materials() } )
+            const auto materials =
+                geode::internal::ordered_materials( problem_ );
+            for( const auto material_id : geode::Indices{ materials } )
             {
-                const auto& material = problem_.materials()[material_id];
+                const geode::Material& material = materials[material_id];
                 const auto suffix = absl::StrCat( "_", material_id );
                 if( material.capillary_pressure )
                 {
