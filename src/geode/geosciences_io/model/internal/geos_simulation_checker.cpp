@@ -116,8 +116,7 @@ namespace
             if( export_data != nullptr )
             {
                 geode::internal::check_heat_source_points(
-                    problem_.heat_sources(), export_data->heat_source_names,
-                    report_ );
+                    problem_, export_data->heat_source_names, report_ );
             }
             if( !has_fluid() )
             {
@@ -230,7 +229,7 @@ namespace
 
         void check_supported_materials()
         {
-            for( const auto& material : problem_.materials() )
+            for( const auto& [material_id, material] : problem_.materials() )
             {
                 const auto subject =
                     geode::internal::material_subject( material.name );
@@ -298,11 +297,10 @@ namespace
 
         void check_supported_initial_conditions()
         {
-            for( const auto condition_id :
-                geode::Range{ problem_.nb_initial_conditions() } )
+            for( const auto& [condition_id, condition_pointer] :
+                problem_.initial_conditions() )
             {
-                const auto& condition =
-                    problem_.initial_condition( condition_id );
+                const auto& condition = *condition_pointer;
                 if( !is_one_of< geode::UniformInitialCondition >( condition ) )
                 {
                     add_unsupported( geode::internal::initial_condition_subject(
@@ -346,7 +344,7 @@ namespace
         void check_source_terms(
             std::optional< absl::Span< const std::string > > well_names )
         {
-            for( const auto& source : problem_.source_terms() )
+            for( const auto& [source_id, source] : problem_.source_terms() )
             {
                 const auto subject =
                     absl::StrCat( "Source term on well \"", source.well, "\"" );

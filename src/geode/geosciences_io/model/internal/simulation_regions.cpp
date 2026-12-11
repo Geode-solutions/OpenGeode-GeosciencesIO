@@ -195,6 +195,32 @@ namespace
 
 namespace geode::internal
 {
+    std::vector< std::reference_wrapper< const Material > > ordered_materials(
+        const PhysicalProblem& problem )
+    {
+        std::vector< std::reference_wrapper< const Material > > materials;
+        materials.reserve( problem.materials().size() );
+        for( const auto& [material_id, material] : problem.materials() )
+        {
+            materials.emplace_back( material );
+        }
+        return materials;
+    }
+
+    std::vector< std::reference_wrapper< const InitialCondition > >
+        ordered_initial_conditions( const PhysicalProblem& problem )
+    {
+        std::vector< std::reference_wrapper< const InitialCondition > >
+            conditions;
+        conditions.reserve( problem.initial_conditions().size() );
+        for( const auto& [condition_id, condition] :
+            problem.initial_conditions() )
+        {
+            conditions.emplace_back( *condition );
+        }
+        return conditions;
+    }
+
     SimulationRegions brep_block_regions( const BRep& model )
     {
         SimulationRegions definitions;
@@ -294,7 +320,7 @@ namespace geode::internal
     {
         std::vector< absl::Span< const uuid > > material_regions;
         std::vector< std::string > subjects;
-        for( const auto& material : problem.materials() )
+        for( const auto& [material_id, material] : problem.materials() )
         {
             material_regions.emplace_back( material.regions );
             subjects.push_back( material_subject( material.name ) );
@@ -311,11 +337,10 @@ namespace geode::internal
     {
         std::vector< absl::Span< const uuid > > condition_regions;
         std::vector< std::string > subjects;
-        for( const auto condition_id :
-            Range{ problem.nb_initial_conditions() } )
+        for( const auto& [condition_id, condition] :
+            problem.initial_conditions() )
         {
-            condition_regions.emplace_back(
-                problem.initial_condition( condition_id ).regions() );
+            condition_regions.emplace_back( condition->regions() );
             subjects.push_back( initial_condition_subject( condition_id ) );
         }
         return assign_regions( RegionAssigner{ model, regions, simulator_name },

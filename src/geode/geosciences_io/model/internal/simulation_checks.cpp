@@ -27,6 +27,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <geode/geosciences/simulation/core/heat_source.hpp>
+#include <geode/geosciences/simulation/core/physical_problem.hpp>
 #include <geode/geosciences/simulation/core/source_term.hpp>
 
 namespace geode::internal
@@ -47,15 +48,16 @@ namespace geode::internal
         report.add_issue( std::move( issue ) );
     }
 
-    void check_heat_source_points( absl::Span< const HeatSource > heat_sources,
+    void check_heat_source_points( const PhysicalProblem& problem,
         absl::Span< const std::string > names,
         SimulationReport& report )
     {
+        const auto& heat_sources = problem.heat_sources();
         for( const auto& name : names )
         {
-            const auto* const source = absl::c_find_if(
-                heat_sources, [&name]( const HeatSource& candidate ) {
-                    return candidate.name == name;
+            const auto source = absl::c_find_if(
+                heat_sources, [&name]( const auto& candidate ) {
+                    return candidate.second.name == name;
                 } );
             if( source == heat_sources.end() )
             {
@@ -67,7 +69,7 @@ namespace geode::internal
                 issue.fix = "add a point heat source with this name";
                 report.add_issue( std::move( issue ) );
             }
-            else if( source->block )
+            else if( source->second.block )
             {
                 SimulationIssue issue{ SIMULATION_ISSUE_SEVERITY::warning,
                     SIMULATION_CHECK_STAGE::simulator,

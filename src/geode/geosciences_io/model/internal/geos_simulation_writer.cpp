@@ -24,6 +24,7 @@
 #include <geode/geosciences_io/model/internal/geos_simulation_writer.hpp>
 
 #include <array>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -53,6 +54,7 @@
 #include <geode/geosciences_io/model/internal/geos_deck_context.hpp>
 #include <geode/geosciences_io/model/internal/geos_simulation_rules.hpp>
 #include <geode/geosciences_io/model/internal/geos_xml.hpp>
+#include <geode/geosciences_io/model/internal/simulation_regions.hpp>
 #include <geode/geosciences_io/model/internal/simulation_xml.hpp>
 
 namespace
@@ -181,6 +183,8 @@ namespace geode::internal
             const RegionAssignment& initial_conditions )
             : problem_( problem ),
               context_( context ),
+              materials_( ordered_materials( problem ) ),
+              conditions_( ordered_initial_conditions( problem ) ),
               material_of_region_( assigned_items( materials ) ),
               condition_of_region_( assigned_items( initial_conditions ) )
         {
@@ -254,8 +258,7 @@ namespace geode::internal
             {
                 const auto* condition =
                     dynamic_cast< const UniformInitialCondition* >(
-                        &problem_.initial_condition(
-                            condition_of_region_[region.id] ) );
+                        &conditions_[condition_of_region_[region.id]].get() );
                 write_uniform_condition(
                     field_specifications, *condition, region.name );
             }
@@ -263,7 +266,7 @@ namespace geode::internal
 
         void write_source_terms( pugi::xml_node& field_specifications ) const
         {
-            for( const auto& source : problem_.source_terms() )
+            for( const auto& [source_id, source] : problem_.source_terms() )
             {
                 if( absl::c_find( context_.well_names, source.well )
                     == context_.well_names.end() )
@@ -395,7 +398,7 @@ namespace geode::internal
 
         void build_porosity_groups()
         {
-            for( const auto& material : problem_.materials() )
+            for( const Material& material : materials_ )
             {
                 const GeosPorosityGroup group{ material.pore_compressibility,
                     material.reference_pressure,
@@ -426,7 +429,7 @@ namespace geode::internal
 
         void build_permeability_groups()
         {
-            for( const auto& material : problem_.materials() )
+            for( const Material& material : materials_ )
             {
                 const auto components =
                     context_.permeability_array
@@ -548,7 +551,7 @@ namespace geode::internal
             {
                 return;
             }
-            for( const auto& material : problem_.materials() )
+            for( const Material& material : materials_ )
             {
                 build_saturation_tables( material );
             }
@@ -756,9 +759,8 @@ namespace geode::internal
                     regions, "CellElementRegion", region.name );
                 set_attribute(
                     node, "cellBlocks", absl::StrCat( "{ ", region.id, " }" ) );
-                const auto materials = problem_.materials();
-                const auto& material =
-                    materials[material_of_region_[region.id]];
+                const Material& material =
+                    materials_[material_of_region_[region.id]];
                 set_attribute( node, "materialList",
                     geos_names( material_list( material ) ) );
             }
@@ -820,7 +822,7 @@ namespace geode::internal
             }
             write_porosity_models( constitutive );
             write_permeability_models( constitutive );
-            for( const auto material_id : Indices{ problem_.materials() } )
+            for( const auto material_id : Indices{ materials_ } )
             {
                 write_material( constitutive, material_id );
             }
@@ -1019,8 +1021,7 @@ namespace geode::internal
         void write_material(
             pugi::xml_node& constitutive, index_t material_id ) const
         {
-            const auto materials = problem_.materials();
-            const auto& material = materials[material_id];
+            const Material& material = materials_[material_id];
             auto rock = add_named_child( constitutive,
                 is_poromechanics() ? "PorousElasticIsotropic"
                                    : "CompressibleSolidConstantPermeability",
@@ -1254,6 +1255,9 @@ namespace geode::internal
     private:
         const PhysicalProblem& problem_;
         const GeosDeckContext& context_;
+        std::vector< std::reference_wrapper< const Material > > materials_;
+        std::vector< std::reference_wrapper< const InitialCondition > >
+            conditions_;
         std::vector< index_t > material_of_region_;
         std::vector< index_t > condition_of_region_;
         std::vector< GeosPorosityGroup > porosity_groups_;

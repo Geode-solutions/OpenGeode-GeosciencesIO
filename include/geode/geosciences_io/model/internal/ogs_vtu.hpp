@@ -31,6 +31,7 @@
 #include <vector>
 
 #include <geode/basic/types.hpp>
+#include <geode/basic/uuid.hpp>
 
 #include <geode/geometry/point.hpp>
 
@@ -92,8 +93,8 @@ namespace geode::internal
     /// vertices, or the subdomain mesh of the bulk cells of its Block
     struct OgsHeatSourceMesh
     {
-        /// Index of the HeatSource in the problem
-        index_t heat_source;
+        /// Id of the HeatSource in the problem
+        uuid heat_source;
         /// File name without extension, used by the project to name it
         std::string stem;
         OgsMeshFile mesh;

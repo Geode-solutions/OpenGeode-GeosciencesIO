@@ -191,10 +191,10 @@ namespace geode::internal
         void build_heat_source_meshes();
 
         [[nodiscard]] OgsHeatSourceMesh build_point_heat_source_mesh(
-            index_t heat_source_id ) const;
+            const uuid& heat_source_id ) const;
 
         [[nodiscard]] OgsHeatSourceMesh build_block_heat_source_mesh(
-            index_t heat_source_id ) const;
+            const uuid& heat_source_id ) const;
 
         void compute_initial_values();
 
@@ -206,6 +206,9 @@ namespace geode::internal
         [[nodiscard]] SolidMesh3D& bulk_mesh();
 
         [[nodiscard]] bool is_two_phase() const;
+
+        // Material of a bulk cell, from its MaterialIDs value
+        [[nodiscard]] const Material& cell_material( index_t cell ) const;
 
         // Capillary pressure of a water fraction in a bulk cell
         [[nodiscard]] double cell_capillary_pressure(
@@ -246,6 +249,8 @@ namespace geode::internal
         // Bulk mesh converted into a HybridSolid, when the merged Blocks are
         // not a TetrahedralSolid nor a HybridSolid
         std::unique_ptr< SolidMesh3D > hybrid_;
+        // Materials of the problem in its order, indexed by MaterialIDs
+        std::vector< std::reference_wrapper< const Material > > materials_;
         std::vector< std::int32_t > material_ids_;
         std::optional< std::vector< double > > porosity_;
         std::optional< std::vector< std::array< double, 3 > > > permeability_;

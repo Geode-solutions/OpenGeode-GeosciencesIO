@@ -23,6 +23,7 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -39,8 +40,10 @@
 namespace geode
 {
     class BRep;
+    class InitialCondition;
     class PhysicalProblem;
     class StructuralModel;
+    struct Material;
 } // namespace geode
 
 namespace geode::internal
@@ -69,13 +72,25 @@ namespace geode::internal
         absl::flat_hash_map< uuid, index_t > merged_blocks;
     };
 
-    /// Item (material or initial condition) assigned to each solid region
+    /// Item (material or initial condition) assigned to each solid region,
+    /// given by its position in the order of the problem items (see
+    /// ordered_materials and ordered_initial_conditions)
     struct RegionAssignment
     {
         std::vector< std::optional< index_t > > region_items;
         /// Assignments the simulator cannot write, in the regions stage
         std::vector< SimulationIssue > issues;
     };
+
+    /// Materials of the problem in its order: their positions are the
+    /// material items of RegionAssignment and the simulator material ids
+    [[nodiscard]] std::vector< std::reference_wrapper< const Material > >
+        ordered_materials( const PhysicalProblem& problem );
+
+    /// Initial conditions of the problem in its order, as ordered_materials
+    [[nodiscard]] std::vector<
+        std::reference_wrapper< const InitialCondition > >
+        ordered_initial_conditions( const PhysicalProblem& problem );
 
     /// One region per Block
     [[nodiscard]] SimulationRegions brep_block_regions( const BRep& model );

@@ -75,12 +75,12 @@ namespace geode::internal
         const PhysicalProblem& problem )
     {
         std::optional< double > temperature;
-        for( const auto condition_id :
-            Range{ problem.nb_initial_conditions() } )
+        for( const auto& [condition_id, initial_condition] :
+            problem.initial_conditions() )
         {
             const auto* condition =
                 dynamic_cast< const UniformInitialCondition* >(
-                    &problem.initial_condition( condition_id ) );
+                    initial_condition.get() );
             if( condition == nullptr || !condition->temperature()
                 || ( temperature
                      && temperature.value()

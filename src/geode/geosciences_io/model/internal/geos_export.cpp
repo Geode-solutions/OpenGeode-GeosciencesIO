@@ -97,6 +97,7 @@
 #include <geode/geosciences_io/model/internal/simulation_boundary_values.hpp>
 #include <geode/geosciences_io/model/internal/simulation_cell_properties.hpp>
 #include <geode/geosciences_io/model/internal/simulation_export.hpp>
+#include <geode/geosciences_io/model/internal/simulation_regions.hpp>
 #include <geode/geosciences_io/model/internal/simulation_vtu.hpp>
 #include <geode/geosciences_io/model/internal/simulation_xml.hpp>
 #include <geode/model/representation/core/brep.hpp>
@@ -804,13 +805,14 @@ namespace geode::internal
                 .template find_read_only_attribute< double >(
                     mechanics_attribute_ids_.at(
                         PHYSICAL_PROPERTY_NAME::biot_coefficient ) );
+        const auto conditions = ordered_initial_conditions( *this->problem() );
         std::vector< double > region_pressures;
         region_pressures.reserve( initial_conditions.region_items.size() );
         for( const auto& condition_id : initial_conditions.region_items )
         {
             region_pressures.push_back(
                 dynamic_cast< const UniformInitialCondition& >(
-                    this->problem()->initial_condition( condition_id.value() ) )
+                    conditions[condition_id.value()].get() )
                     .pressure() );
         }
         auto& tensor = initial_stress_tensor();

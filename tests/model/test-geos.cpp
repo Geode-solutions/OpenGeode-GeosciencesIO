@@ -809,9 +809,10 @@ void test_geos_rules()
     }
     {
         auto problem = spe10_problem( model );
-        auto material = problem.materials()[0];
+        auto material = problem.materials().begin()->second;
         material.regions = { geode::uuid{} };
-        geode::PhysicalProblemBuilder{ problem }.set_material( 0, material );
+        geode::PhysicalProblemBuilder{ problem }.set_material(
+            problem.materials().begin()->first, material );
         check_export_failure( model, problem, "is not a Block" );
     }
     {
@@ -831,7 +832,8 @@ void test_geos_rules()
     {
         // Without its source term, which needs wells given to the exporter
         auto problem = spe10_reference_problem( model );
-        geode::PhysicalProblemBuilder{ problem }.remove_source_term( 0 );
+        geode::PhysicalProblemBuilder{ problem }.remove_source_term(
+            problem.source_terms().begin()->first );
         check_export_failure( model, problem, "the fluid has no gas phase" );
     }
 }
@@ -1615,7 +1617,7 @@ void test_thermal_poromechanics()
     builder.set_thermal( geode::ThermalParameters{ 300. } );
     auto rock = poroelastic_material();
     rock.thermal = geode::RockThermalProperties{ 2e6, { 2.5, 2.5, 2.5 } };
-    builder.set_material( 0, rock );
+    builder.set_material( problem.materials().begin()->first, rock );
     geode::BRepGeosExporter exporter( model, "thermal_poromechanics" );
     exporter.set_physical_problem( problem );
     exporter.run();
@@ -1654,7 +1656,7 @@ void test_multiphase_poromechanics()
     material.reference_pressure = 0;
     material.porosity = 0.2;
     material.permeability = std::array< double, 3 >{ 1e-13, 1e-13, 1e-13 };
-    builder.set_material( 0, material );
+    builder.set_material( problem.materials().begin()->first, material );
     geode::BRepGeosExporter exporter( model, "multiphase_poromechanics" );
     exporter.set_physical_problem( problem );
     exporter.run();
@@ -1673,7 +1675,8 @@ void test_poromechanics_failures()
         auto problem = poromechanics_problem( model );
         auto rock = poroelastic_material();
         rock.pore_compressibility = 1e-9;
-        geode::PhysicalProblemBuilder{ problem }.set_material( 0, rock );
+        geode::PhysicalProblemBuilder{ problem }.set_material(
+            problem.materials().begin()->first, rock );
         check_export_failure(
             model, problem, "must be 0 with solid mechanics" );
     }
@@ -1699,7 +1702,7 @@ void test_poromechanics_failures()
         builder.set_thermal( geode::ThermalParameters{ 300. } );
         auto rock = poroelastic_material();
         rock.thermal = geode::RockThermalProperties{ 2e6, { 2.5, 2.5, 2.5 } };
-        builder.set_material( 0, rock );
+        builder.set_material( problem.materials().begin()->first, rock );
         check_export_failure(
             model, problem, "thermal_expansion_coefficient: missing" );
         add_block_property( model,
