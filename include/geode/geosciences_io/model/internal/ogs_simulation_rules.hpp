@@ -47,6 +47,7 @@ namespace geode
     class PhysicalProblem;
     class RelativePermeability;
     struct OutputSettings;
+    struct SimulationDescription;
     struct Schedule;
 } // namespace geode
 
@@ -99,14 +100,23 @@ namespace geode::internal
     };
 
     /*!
-     * Without solid mechanics: LIQUID_FLOW for an isothermal SinglePhaseFlow
-     * of a SinglePhaseFluid, HT for a thermal one, TWOPHASE_FLOW_PP for an
-     * isothermal MultiphaseFlow of a water-oil DeadOilFluid.
+     * Process solving a simulation, from its physics. Without solid
+     * mechanics: LIQUID_FLOW for an isothermal single phase flow, HT for a
+     * thermal one, TWOPHASE_FLOW_PP for an isothermal multiphase flow.
      * With solid mechanics: SMALL_DEFORMATION without flow,
-     * HYDRO_MECHANICS for an isothermal SinglePhaseFlow of a
-     * SinglePhaseFluid, THERMO_HYDRO_MECHANICS for a thermal one.
-     * Nothing otherwise (thermal multiphase flow, multiphase flow with
-     * mechanics).
+     * HYDRO_MECHANICS for an isothermal single phase flow,
+     * THERMO_HYDRO_MECHANICS for a thermal one. Nothing otherwise (thermal
+     * multiphase flow, multiphase flow with mechanics).
+     */
+    [[nodiscard]] std::optional< OGS_PROCESS > ogs_simulation_process(
+        const SimulationDescription& simulation );
+
+    /*!
+     * ogs_simulation_process of the simulation of the problem
+     * (simulation_of), if OGS supports its fluid: a SinglePhaseFlow of a
+     * SinglePhaseFluid, or for TWOPHASE_FLOW_PP a MultiphaseFlow of a
+     * water-oil DeadOilFluid. SMALL_DEFORMATION for solid mechanics without
+     * flow, even with thermal parameters (an error of the checker).
      */
     [[nodiscard]] std::optional< OGS_PROCESS > opengeode_geosciencesio_model_api
         ogs_process( const PhysicalProblem& problem );
@@ -119,6 +129,23 @@ namespace geode::internal
     /// the displacement
     [[nodiscard]] bool opengeode_geosciencesio_model_api has_displacement(
         OGS_PROCESS process );
+
+    /*!
+     * Solver option defaults the project writer writes for a process,
+     * whatever the problem: a role of ogs_solver_options() and a path under
+     * it per row (the writer writes each role in table order). The values
+     * computed from the schedule (time step type, sizes) are not listed.
+     * "time_stepping/number_iterations" and "time_stepping/multiplier" are
+     * only written with a schedule max_time_step
+     * (IterationNumberBasedTimeStepping).
+     */
+    [[nodiscard]] absl::Span< const SolverOptionDefault > ogs_solver_parameters(
+        OGS_PROCESS process );
+
+    /// ogs_solver_parameters of the process solving the simulation, empty
+    /// if OGS cannot solve it
+    [[nodiscard]] std::vector< SolverOptionDefault > ogs_solver_option_defaults(
+        const SimulationDescription& simulation );
 
     /// Bulk and shear moduli, Pa
     struct OgsModuli

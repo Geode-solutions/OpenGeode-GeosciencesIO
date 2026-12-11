@@ -50,30 +50,8 @@
 
 namespace
 {
-    // OGS solver defaults, overridable through the "ogs" solver options
-    constexpr double LIQUID_FLOW_RELTOL{ 1e-10 };
-    constexpr geode::index_t PICARD_MAX_ITERATIONS{ 20 };
-    constexpr geode::index_t NEWTON_MAX_ITERATIONS{ 60 };
     // McWhorter benchmark values, capillary then gas pressure
-    constexpr std::string_view TWO_PHASE_ABSTOLS{ "1e-05 1e-05" };
-    constexpr std::string_view TWO_PHASE_RELTOLS{ "1e-08 1e-06" };
     constexpr std::string_view JACOBIAN_EPSILONS{ "0.001 0.01" };
-    // HeatTransportInStationaryFlow benchmark, temperature then pressure
-    constexpr std::string_view HT_RELTOLS{ "1e-10 1e-10" };
-    constexpr geode::index_t HT_MAX_ITERATIONS{ 50 };
-    // Newton of the mechanics processes: one reltol per component, and a
-    // tiny abstol stopping on components that stay exactly 0 (a relative
-    // criterion never holds on them)
-    constexpr double MECHANICS_RELTOL{ 1e-10 };
-    constexpr double MECHANICS_ABSTOL{ 1e-15 };
-    constexpr geode::index_t MECHANICS_MAX_ITERATIONS{ 50 };
-    // IterationNumberBasedTimeStepping values of the OGS benchmarks
-    constexpr std::string_view NUMBER_ITERATIONS{ "1 4 10" };
-    constexpr std::string_view MULTIPLIERS{ "2 1 0.5" };
-    // Newton of the mechanics processes needs 3 to 5 iterations to reach
-    // MECHANICS_RELTOL on nonlinear (thermal) problems: the steps grow up to
-    // 5 iterations
-    constexpr std::string_view MECHANICS_NUMBER_ITERATIONS{ "5 8 15" };
     // Output only at the fixed output times and at the last step
     constexpr geode::index_t OUTPUT_EACH_STEPS{ 1000000000 };
 
@@ -227,16 +205,6 @@ namespace
         {
             return context_.process
                    == geode::internal::OGS_PROCESS::small_deformation;
-        }
-
-        // Primary variable components: temperature, pressure, displacement
-        [[nodiscard]] geode::index_t nb_components() const
-        {
-            geode::index_t count{ 3 };
-            count += is_small_deformation() ? 0 : 1;
-            count +=
-                geode::internal::has_temperature( context_.process ) ? 1 : 0;
-            return count;
         }
 
         // Uniform value as a Constant, a bulk cell array as a MeshElement
@@ -411,18 +379,6 @@ namespace
                 "solid_heat_capacity", context_.solid_heat_capacity );
             write_cell_property( properties, "thermal_expansivity",
                 "thermal_expansivity", context_.thermal_expansivity );
-        }
-
-        void write_mechanics_convergence( pugi::xml_node& convergence ) const
-        {
-            add_text( convergence, "type", "PerComponentDeltaX" );
-            add_text( convergence, "norm_type", "NORM2" );
-            const std::vector< double > abstols(
-                nb_components(), MECHANICS_ABSTOL );
-            const std::vector< double > reltols(
-                nb_components(), MECHANICS_RELTOL );
-            add_text( convergence, "abstols", reals( abstols ) );
-            add_text( convergence, "reltols", reals( reltols ) );
         }
 
         void write_mechanics_output_variables( pugi::xml_node& variables ) const
@@ -962,29 +918,27 @@ namespace
 
         void write_convergence( pugi::xml_node convergence ) const
         {
-            switch( context_.process )
+            // One tolerance per component, except for LIQUID_FLOW
+            add_text( convergence, "type",
+                context_.process == geode::internal::OGS_PROCESS::liquid_flow
+                    ? "DeltaX"
+                    : "PerComponentDeltaX" );
+            add_text( convergence, "norm_type", "NORM2" );
+            add_solver_defaults( convergence, "convergence" );
+        }
+
+        // Writes, in table order, the defaults of the process for this role
+        // below its node
+        void add_solver_defaults(
+            pugi::xml_node node, std::string_view role ) const
+        {
+            for( const auto& option :
+                geode::internal::ogs_solver_parameters( context_.process ) )
             {
-                case geode::internal::OGS_PROCESS::two_phase_flow_pp:
-                    add_text( convergence, "type", "PerComponentDeltaX" );
-                    add_text( convergence, "norm_type", "NORM2" );
-                    add_text( convergence, "abstols", TWO_PHASE_ABSTOLS );
-                    add_text( convergence, "reltols", TWO_PHASE_RELTOLS );
-                    return;
-                case geode::internal::OGS_PROCESS::ht:
-                    add_text( convergence, "type", "PerComponentDeltaX" );
-                    add_text( convergence, "norm_type", "NORM2" );
-                    add_text( convergence, "reltols", HT_RELTOLS );
-                    return;
-                case geode::internal::OGS_PROCESS::small_deformation:
-                case geode::internal::OGS_PROCESS::hydro_mechanics:
-                case geode::internal::OGS_PROCESS::thermo_hydro_mechanics:
-                    write_mechanics_convergence( convergence );
-                    return;
-                case geode::internal::OGS_PROCESS::liquid_flow:
-                    add_text( convergence, "type", "DeltaX" );
-                    add_text( convergence, "norm_type", "NORM2" );
-                    add_real( convergence, "reltol", LIQUID_FLOW_RELTOL );
-                    return;
+                if( option.role == role )
+                {
+                    add_text( node, option.name, option.text );
+                }
             }
         }
 
@@ -1002,10 +956,7 @@ namespace
                 add_real( stepping, "minimum_dt", schedule.initial_time_step );
                 add_real(
                     stepping, "maximum_dt", schedule.max_time_step.value() );
-                add_text( stepping, "number_iterations",
-                    is_mechanics() ? MECHANICS_NUMBER_ITERATIONS
-                                   : NUMBER_ITERATIONS );
-                add_text( stepping, "multiplier", MULTIPLIERS );
+                add_solver_defaults( stepping, "time_stepping" );
                 return;
             }
             add_text( stepping, "type", "FixedTimeStepping" );
@@ -1265,43 +1216,14 @@ namespace
             auto nonlinear = root_.append_child( "nonlinear_solvers" )
                                  .append_child( "nonlinear_solver" );
             add_text( nonlinear, "name", NONLINEAR_SOLVER );
-            write_nonlinear_type( nonlinear );
+            add_solver_defaults( nonlinear, "nonlinear" );
             add_text( nonlinear, "linear_solver", LINEAR_SOLVER );
             auto linear = root_.append_child( "linear_solvers" )
                               .append_child( "linear_solver" );
             add_text( linear, "name", LINEAR_SOLVER );
             auto eigen = linear.append_child( "eigen" );
-            add_text( eigen, "solver_type", "SparseLU" );
+            add_solver_defaults( eigen, "linear" );
             add_text( eigen, "scaling", "true" );
-        }
-
-        void write_nonlinear_type( pugi::xml_node& nonlinear ) const
-        {
-            switch( context_.process )
-            {
-                case geode::internal::OGS_PROCESS::two_phase_flow_pp:
-                    add_text( nonlinear, "type", "Newton" );
-                    add_text( nonlinear, "max_iter",
-                        absl::StrCat( NEWTON_MAX_ITERATIONS ) );
-                    return;
-                case geode::internal::OGS_PROCESS::ht:
-                    add_text( nonlinear, "type", "Picard" );
-                    add_text( nonlinear, "max_iter",
-                        absl::StrCat( HT_MAX_ITERATIONS ) );
-                    return;
-                case geode::internal::OGS_PROCESS::small_deformation:
-                case geode::internal::OGS_PROCESS::hydro_mechanics:
-                case geode::internal::OGS_PROCESS::thermo_hydro_mechanics:
-                    add_text( nonlinear, "type", "Newton" );
-                    add_text( nonlinear, "max_iter",
-                        absl::StrCat( MECHANICS_MAX_ITERATIONS ) );
-                    return;
-                case geode::internal::OGS_PROCESS::liquid_flow:
-                    add_text( nonlinear, "type", "Picard" );
-                    add_text( nonlinear, "max_iter",
-                        absl::StrCat( PICARD_MAX_ITERATIONS ) );
-                    return;
-            }
         }
 
         void add_curve( pugi::xml_node& curves,
