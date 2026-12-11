@@ -161,3 +161,22 @@ add_geode_test(
         pugixml::pugixml
         ${PROJECT_NAME}::model
 )
+
+add_geode_test(
+    SOURCE "test-solver-option-defaults.cpp"
+    DEPENDENCIES
+        OpenGeode::basic
+        OpenGeode-Geosciences::simulation
+        ${PROJECT_NAME}::model
+)
+
+add_geode_test(
+    SOURCE "test-simulation-catalog.cpp"
+    DEPENDENCIES
+        OpenGeode::basic
+        OpenGeode::mesh
+        OpenGeode::model
+        OpenGeode-Geosciences::simulation
+        OpenGeode-IO::model
+        ${PROJECT_NAME}::model
+)
