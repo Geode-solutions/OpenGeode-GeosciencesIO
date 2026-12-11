@@ -36,6 +36,7 @@
 #include <geode/geosciences/explicit/representation/io/structural_model_output.hpp>
 #include <geode/geosciences/implicit/representation/io/horizons_stack_input.hpp>
 #include <geode/geosciences/simulation/common.hpp>
+#include <geode/geosciences/simulation/helpers/simulation_catalog.hpp>
 
 #include <geode/geosciences_io/mesh/common.hpp>
 
@@ -43,6 +44,7 @@
 #include <geode/geosciences_io/model/internal/csv_drillholes_input.hpp>
 #include <geode/geosciences_io/model/internal/curve_well_input.hpp>
 #include <geode/geosciences_io/model/internal/geos_simulation_checker.hpp>
+#include <geode/geosciences_io/model/internal/geos_simulator_description.hpp>
 #include <geode/geosciences_io/model/internal/horizons_stack_skua_input.hpp>
 #include <geode/geosciences_io/model/internal/json_well_input.hpp>
 #include <geode/geosciences_io/model/internal/las_input.hpp>
@@ -53,6 +55,7 @@
 #include <geode/geosciences_io/model/internal/ml_output_structural_model.hpp>
 #include <geode/geosciences_io/model/internal/ogs_simulation_checker.hpp>
 #include <geode/geosciences_io/model/internal/ogs_simulation_rules.hpp>
+#include <geode/geosciences_io/model/internal/ogs_simulator_description.hpp>
 #include <geode/geosciences_io/model/internal/shp_input.hpp>
 #include <geode/geosciences_io/model/internal/vtpc_cross_section_output.hpp>
 #include <geode/geosciences_io/model/internal/vtpc_structural_model_output.hpp>
@@ -152,6 +155,16 @@ namespace
             geode::internal::OgsSimulationChecker >(
             std::string{ geode::internal::OGS_SIMULATOR_KEY } );
     }
+
+    void register_simulator_descriptions()
+    {
+        geode::SimulatorDescriptionFactory::register_creator<
+            geode::internal::GeosSimulatorDescription >(
+            geode::internal::GEOS_SIMULATOR_KEY );
+        geode::SimulatorDescriptionFactory::register_creator<
+            geode::internal::OgsSimulatorDescription >(
+            std::string{ geode::internal::OGS_SIMULATOR_KEY } );
+    }
 } // namespace
 
 namespace geode
@@ -171,6 +184,7 @@ namespace geode
         register_brep_output();
         register_horizons_stack_input();
         register_simulation_checkers();
+        register_simulator_descriptions();
         GDALAllRegister();
     }
 } // namespace geode

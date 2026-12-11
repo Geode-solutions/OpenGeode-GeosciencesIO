@@ -1,0 +1,268 @@
+/*
+ * Copyright (c) 2019 - 2026 Geode-solutions
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ */
+
+#include <geode/geosciences_io/model/internal/ogs_simulator_description.hpp>
+
+#include <array>
+#include <string>
+#include <vector>
+
+#include <absl/strings/str_cat.h>
+
+#include <geode/geosciences/simulation/core/fluid.hpp>
+
+#include <geode/geosciences_io/model/internal/ogs_simulation_rules.hpp>
+#include <geode/geosciences_io/model/internal/simulation_xml.hpp>
+
+// Every adjustment cites where it comes from: lines of
+// ogs_simulation_checker.cpp (checker), functions of ogs_simulation_rules.cpp
+// (rules) whose errors the checker reports, or of the writers
+namespace
+{
+    using Parameters = std::vector< geode::ParameterDescription >;
+
+    // rules is_valid_ogs_name
+    constexpr std::string_view OGS_NAME_NOTE{
+        "OGS: letters, digits, '_' and '-' only"
+    };
+
+    void add_note(
+        Parameters& parameters, std::string_view name, std::string_view note )
+    {
+        auto& parameter = geode::find_parameter( parameters, name );
+        parameter.description =
+            absl::StrCat( parameter.description, ". ", note );
+    }
+
+    void remove_parameters(
+        Parameters& parameters, absl::Span< const std::string_view > names )
+    {
+        for( const auto name : names )
+        {
+            geode::remove_parameter( parameters, name );
+        }
+    }
+
+    // checker:389-395 and rules is_water_oil, a fluid of oil and water: no gas
+    // anywhere
+    void remove_gas( Parameters& parameters )
+    {
+        for( const auto* name :
+            { "fluid_phases", "pvt_phase", "relative_permeability_phases",
+                "relative_permeability_wetting_phase",
+                "relative_permeability_non_wetting_phase",
+                "capillary_pressure_phases", "capillary_pressure_wetting_phase",
+                "capillary_pressure_non_wetting_phase" } )
+        {
+            geode::remove_option(
+                geode::find_parameter( parameters, name ), "gas" );
+        }
+    }
+
+    // OGS TWOPHASE_FLOW_PP
+    void adjust_two_phase( Parameters& parameters )
+    {
+        // checker:376-380
+        geode::remove_option( geode::find_parameter( parameters, "fluid_type" ),
+            geode::Co2BrineFluid::type_name_static() );
+        remove_gas( parameters );
+        add_note( parameters, "fluid_phases",
+            "OGS two-phase flow: water and oil only" );
+        // checker:497-503
+        add_note( parameters, "material_permeability",
+            "OGS two-phase flow needs an isotropic permeability" );
+        // ogs_export.cpp:828-834
+        add_note( parameters, "permeability",
+            "OGS two-phase flow needs an isotropic permeability" );
+        // checker:512-523
+        auto& capillary_pressure =
+            geode::find_parameter( parameters, "capillary_pressure_type" );
+        capillary_pressure.mandatory = true;
+        capillary_pressure.description =
+            "Capillary pressure law of the material: OGS two-phase flow "
+            "needs one, the capillary pressure is an unknown of OGS";
+        geode::find_parameter( parameters, "capillary_pressure_phases" )
+            .mandatory = true;
+        // checker:504-510 and :524-527, rules table_saturation and
+        // table_relperm
+        for( const auto* name :
+            { "relative_permeability_type", "capillary_pressure_type" } )
+        {
+            add_note( parameters, name, "OGS: a table law has one table" );
+        }
+        // checker:524-527, rules brooks_corey_saturation
+        add_note( parameters, "capillary_entry_pressures",
+            "OGS: the water entry pressure must be positive" );
+        // checker:524-527, rules table_saturation
+        add_note( parameters, "capillary_pressure_values",
+            "OGS: strictly decreasing with the water saturation" );
+        // checker:488-492
+        remove_parameters(
+            parameters, std::array< std::string_view, 3 >{ "source_well",
+                            "source_component", "source_rate" } );
+        // checker:319-324 refuses the gas fraction, :732-733 ignores the oil
+        // one
+        remove_parameters( parameters,
+            std::array< std::string_view, 2 >{
+                "boundary_gas_fraction", "boundary_oil_fraction" } );
+    }
+
+    void adjust_flow(
+        const geode::SimulationDescription& simulation, Parameters& parameters )
+    {
+        // checker:401-413
+        add_note( parameters, "material_name", OGS_NAME_NOTE );
+        if( simulation.flow == geode::SIMULATION_FLOW::multiphase )
+        {
+            adjust_two_phase( parameters );
+        }
+        else
+        {
+            // checker:438-443
+            add_note( parameters, "source_well", OGS_NAME_NOTE );
+        }
+        if( !simulation.thermal )
+        {
+            // checker:800-806, only HT and THERMO_HYDRO_MECHANICS read it
+            geode::remove_parameter( parameters, "boundary_temperature" );
+            return;
+        }
+        // checker:444-450
+        add_note( parameters, "source_rate",
+            "OGS injects the fluid at the local temperature" );
+        // checker:460-463
+        add_note( parameters, "heat_source_name", OGS_NAME_NOTE );
+    }
+
+    void adjust_mechanics(
+        const geode::SimulationDescription& simulation, Parameters& parameters )
+    {
+        // checker:737-762
+        for( const auto* name :
+            { "boundary_traction", "boundary_normal_traction" } )
+        {
+            add_note( parameters, name,
+                "OGS: on model boundary Surfaces only, not between two "
+                "Blocks" );
+        }
+        if( !simulation.thermal )
+        {
+            return;
+        }
+        // checker:766-795, THERMO_HYDRO_MECHANICS
+        auto& grain_density =
+            geode::find_parameter( parameters, "grain_density" );
+        grain_density.mandatory = true;
+        grain_density.minimum = geode::ParameterBound{ 0, false };
+        grain_density.description =
+            "Density of the grains of the polyhedra: OGS needs a positive "
+            "grain density to carry the rock heat capacity, whatever the "
+            "gravity";
+    }
+
+    std::string solver_option_description(
+        const geode::internal::SolverOptionDefault& option,
+        const geode::internal::SolverOptionRoles& roles )
+    {
+        auto description = absl::StrCat( "OGS element ", option.name, " of ",
+            roles.at( option.role ), ", written by the project writer" );
+        if( option.role == "time_stepping" )
+        {
+            // write_time_stepping of ogs_project_writer.cpp
+            absl::StrAppend( &description,
+                ": only applies when max_time_step is set "
+                "(IterationNumberBasedTimeStepping)" );
+        }
+        else if( option.role == "convergence" )
+        {
+            // write_convergence of ogs_project_writer.cpp: DeltaX reads reltol
+            // and abstol, PerComponentDeltaX reltols and abstols
+            absl::StrAppend( &description,
+                option.is_list
+                    ? ": the writer uses the PerComponentDeltaX convergence "
+                      "criterion, one tolerance per component of the primary "
+                      "variables"
+                    : ": the writer uses the DeltaX convergence criterion, "
+                      "one tolerance for the whole solution" );
+        }
+        return description;
+    }
+
+    void add_solver_options(
+        const geode::SimulationDescription& simulation, Parameters& parameters )
+    {
+        const auto& roles = geode::internal::ogs_solver_options().roles;
+        for( const auto& option :
+            geode::internal::ogs_solver_option_defaults( simulation ) )
+        {
+            parameters.push_back( geode::internal::solver_option_parameter(
+                option, solver_option_description( option, roles ) ) );
+        }
+    }
+} // namespace
+
+namespace geode::internal
+{
+    std::string_view OgsSimulatorDescription::name() const
+    {
+        return "OGS";
+    }
+
+    // The simulations of ogs_simulation_process
+    absl::Span< const std::string_view >
+        OgsSimulatorDescription::supported_simulations() const
+    {
+        static const auto supported = [] {
+            std::vector< std::string_view > names;
+            for( const auto& simulation : simulations() )
+            {
+                if( ogs_simulation_process( simulation ) )
+                {
+                    names.push_back( simulation.name );
+                }
+            }
+            return names;
+        }();
+        return supported;
+    }
+
+    std::vector< ParameterDescription > OgsSimulatorDescription::parameters(
+        const SimulationDescription& simulation ) const
+    {
+        auto parameters = SimulatorDescription::parameters( simulation );
+        if( simulation.flow != SIMULATION_FLOW::none )
+        {
+            adjust_flow( simulation, parameters );
+        }
+        if( simulation.mechanics )
+        {
+            adjust_mechanics( simulation, parameters );
+        }
+        // checker:415-424, restart files are not written
+        remove_parameters(
+            parameters, std::array< std::string_view, 2 >{
+                            "output_restart", "output_restart_frequency" } );
+        add_solver_options( simulation, parameters );
+        return parameters;
+    }
+} // namespace geode::internal

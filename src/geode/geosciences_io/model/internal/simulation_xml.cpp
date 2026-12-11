@@ -23,19 +23,106 @@
 
 #include <geode/geosciences_io/model/internal/simulation_xml.hpp>
 
+#include <cmath>
+#include <cstdint>
 #include <cstdlib>
+#include <optional>
+#include <string>
+#include <variant>
 #include <vector>
 
 #include <pugixml.hpp>
 
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_split.h>
+#include <absl/types/span.h>
 
 #include <geode/basic/logger.hpp>
 
 #include <geode/geosciences/simulation/core/physical_problem.hpp>
 #include <geode/geosciences/simulation/core/solver_options.hpp>
+#include <geode/geosciences/simulation/helpers/simulation_catalog.hpp>
+
+namespace
+{
+    std::optional< geode::ParameterValue > read_value(
+        std::string_view text, geode::PARAMETER_VALUE_TYPE type )
+    {
+        if( type == geode::PARAMETER_VALUE_TYPE::integer )
+        {
+            std::int64_t integer{ 0 };
+            if( absl::SimpleAtoi( text, &integer ) )
+            {
+                return integer;
+            }
+            return std::nullopt;
+        }
+        if( type == geode::PARAMETER_VALUE_TYPE::number )
+        {
+            double number{ 0 };
+            if( absl::SimpleAtod( text, &number ) && std::isfinite( number ) )
+            {
+                return number;
+            }
+            return std::nullopt;
+        }
+        if( type == geode::PARAMETER_VALUE_TYPE::string )
+        {
+            return std::string{ text };
+        }
+        return std::nullopt;
+    }
+
+    template < typename Value >
+    std::optional< geode::ParameterValue > read_list(
+        absl::Span< const std::string_view > texts,
+        geode::PARAMETER_VALUE_TYPE type )
+    {
+        std::vector< Value > values;
+        for( const auto text : texts )
+        {
+            const auto value = read_value( text, type );
+            if( !value )
+            {
+                return std::nullopt;
+            }
+            values.push_back( std::get< Value >( value.value() ) );
+        }
+        return values;
+    }
+
+    // Default of the option: its text read as its value type
+    geode::ParameterValue solver_option_value(
+        const geode::internal::SolverOptionDefault& option )
+    {
+        std::optional< geode::ParameterValue > value;
+        if( !option.is_list )
+        {
+            value = read_value( option.text, option.value_type );
+        }
+        else
+        {
+            const std::vector< std::string_view > texts =
+                absl::StrSplit( option.text, ' ', absl::SkipEmpty() );
+            if( option.value_type == geode::PARAMETER_VALUE_TYPE::number )
+            {
+                value = read_list< double >( texts, option.value_type );
+            }
+            else if( option.value_type == geode::PARAMETER_VALUE_TYPE::integer )
+            {
+                value = read_list< std::int64_t >( texts, option.value_type );
+            }
+        }
+        geode::OpenGeodeGeosciencesIOModelException::check_exception(
+            value.has_value(), nullptr,
+            geode::OpenGeodeException::TYPE::internal,
+            "[solver_option_parameter] Default \"", option.text, "\" of ",
+            option.role, "/", option.name, " is not of its value type" );
+        return value.value();
+    }
+} // namespace
 
 namespace geode::internal
 {
@@ -77,6 +164,25 @@ namespace geode::internal
     {
         node.append_child( pugi::node_comment )
             .set_value( absl::StrCat( " ", comment, " " ).c_str() );
+    }
+
+    std::string solver_option_key( const SolverOptionDefault& option )
+    {
+        return absl::StrCat( option.role, "/", option.name );
+    }
+
+    ParameterDescription solver_option_parameter(
+        const SolverOptionDefault& option, std::string description )
+    {
+        ParameterDescription parameter;
+        parameter.name = solver_option_key( option );
+        parameter.target = PARAMETER_TARGET::problem;
+        parameter.group = PARAMETER_GROUP::simulator_parameters;
+        parameter.value_type = option.value_type;
+        parameter.is_list = option.is_list;
+        parameter.description = std::move( description );
+        parameter.default_value = solver_option_value( option );
+        return parameter;
     }
 
     void apply_solver_options( pugi::xml_node& root,

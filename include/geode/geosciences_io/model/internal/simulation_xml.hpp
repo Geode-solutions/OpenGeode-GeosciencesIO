@@ -29,6 +29,10 @@
 #include <absl/container/flat_hash_map.h>
 #include <absl/functional/function_ref.h>
 
+#include <geode/geosciences/simulation/helpers/simulation_catalog.hpp>
+
+#include <geode/geosciences_io/model/common.hpp>
+
 namespace pugi
 {
     class xml_node;
@@ -43,6 +47,33 @@ namespace geode::internal
 {
     /// Solver option role -> XPath of the nodes it modifies
     using SolverOptionRoles = absl::flat_hash_map< std::string, std::string >;
+
+    /// Value a writer gives to a node that a solver option can override
+    struct SolverOptionDefault
+    {
+        /// Role of the simulator solver options selecting the nodes
+        std::string_view role;
+        /// Attribute (GEOS) or element path (OGS) below the role nodes
+        std::string_view name;
+        /// Text written verbatim; space-separated values for a list
+        std::string_view text;
+        /// Type of the value, or of each value of a list
+        PARAMETER_VALUE_TYPE value_type;
+        bool is_list{ false };
+    };
+
+    /// "<role>/<name>", the key of the option in the problem solver options
+    [[nodiscard]] std::string solver_option_key(
+        const SolverOptionDefault& option );
+
+    /*!
+     * Simulation catalogue parameter of a solver option default: optional
+     * problem parameter named by its key, of the simulator_parameters group,
+     * whose default is the text read as its value type (a list for a list).
+     * Throws an internal error if the text is not of its value type.
+     */
+    [[nodiscard]] ParameterDescription solver_option_parameter(
+        const SolverOptionDefault& option, std::string description );
 
     /// How the solver options of a simulator are read
     struct SimulatorSolverOptions

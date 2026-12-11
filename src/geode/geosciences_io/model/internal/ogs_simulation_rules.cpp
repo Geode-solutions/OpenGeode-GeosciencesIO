@@ -24,7 +24,9 @@
 #include <geode/geosciences_io/model/internal/ogs_simulation_rules.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <vector>
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -38,10 +40,114 @@
 #include <geode/geosciences/simulation/core/physical_problem.hpp>
 #include <geode/geosciences/simulation/core/saturation_functions.hpp>
 #include <geode/geosciences/simulation/core/schedule.hpp>
+#include <geode/geosciences/simulation/helpers/simulation_catalog.hpp>
 
 namespace
 {
     constexpr double DEFAULT_REFERENCE_TEMPERATURE{ 293.15 };
+
+    // OGS solver defaults, overridable through the "ogs" solver options.
+    // time_stepping/number_iterations and time_stepping/multiplier are only
+    // written with schedule.max_time_step (IterationNumberBasedTimeStepping):
+    // values of the OGS benchmarks.
+    using geode::internal::SolverOptionDefault;
+
+    constexpr auto INTEGER = geode::PARAMETER_VALUE_TYPE::integer;
+    constexpr auto NUMBER = geode::PARAMETER_VALUE_TYPE::number;
+    constexpr auto STRING = geode::PARAMETER_VALUE_TYPE::string;
+    constexpr bool LIST{ true };
+
+    constexpr std::array LIQUID_FLOW_PARAMETERS{
+        SolverOptionDefault{ "nonlinear", "type", "Picard", STRING },
+        SolverOptionDefault{ "nonlinear", "max_iter", "20", INTEGER },
+        SolverOptionDefault{ "linear", "solver_type", "SparseLU", STRING },
+        SolverOptionDefault{ "convergence", "reltol", "1e-10", NUMBER },
+        // Only with schedule.max_time_step
+        SolverOptionDefault{
+            "time_stepping", "number_iterations", "1 4 10", INTEGER, LIST },
+        SolverOptionDefault{
+            "time_stepping", "multiplier", "2 1 0.5", NUMBER, LIST },
+    };
+
+    // McWhorter benchmark values, capillary then gas pressure
+    constexpr std::array TWO_PHASE_FLOW_PARAMETERS{
+        SolverOptionDefault{ "nonlinear", "type", "Newton", STRING },
+        SolverOptionDefault{ "nonlinear", "max_iter", "60", INTEGER },
+        SolverOptionDefault{ "linear", "solver_type", "SparseLU", STRING },
+        SolverOptionDefault{
+            "convergence", "abstols", "1e-05 1e-05", NUMBER, LIST },
+        SolverOptionDefault{
+            "convergence", "reltols", "1e-08 1e-06", NUMBER, LIST },
+        // Only with schedule.max_time_step
+        SolverOptionDefault{
+            "time_stepping", "number_iterations", "1 4 10", INTEGER, LIST },
+        SolverOptionDefault{
+            "time_stepping", "multiplier", "2 1 0.5", NUMBER, LIST },
+    };
+
+    // HeatTransportInStationaryFlow benchmark, temperature then pressure
+    constexpr std::array HT_PARAMETERS{
+        SolverOptionDefault{ "nonlinear", "type", "Picard", STRING },
+        SolverOptionDefault{ "nonlinear", "max_iter", "50", INTEGER },
+        SolverOptionDefault{ "linear", "solver_type", "SparseLU", STRING },
+        SolverOptionDefault{
+            "convergence", "reltols", "1e-10 1e-10", NUMBER, LIST },
+        // Only with schedule.max_time_step
+        SolverOptionDefault{
+            "time_stepping", "number_iterations", "1 4 10", INTEGER, LIST },
+        SolverOptionDefault{
+            "time_stepping", "multiplier", "2 1 0.5", NUMBER, LIST },
+    };
+
+    // Newton of the mechanics processes: one reltol per primary variable
+    // component (temperature, pressure, displacement), and a tiny abstol
+    // stopping on components that stay exactly 0 (a relative criterion never
+    // holds on them). It needs 3 to 5 iterations to reach the reltol on
+    // nonlinear (thermal) problems: the steps grow up to 5 iterations.
+    constexpr std::array SMALL_DEFORMATION_PARAMETERS{
+        SolverOptionDefault{ "nonlinear", "type", "Newton", STRING },
+        SolverOptionDefault{ "nonlinear", "max_iter", "50", INTEGER },
+        SolverOptionDefault{ "linear", "solver_type", "SparseLU", STRING },
+        SolverOptionDefault{
+            "convergence", "abstols", "1e-15 1e-15 1e-15", NUMBER, LIST },
+        SolverOptionDefault{
+            "convergence", "reltols", "1e-10 1e-10 1e-10", NUMBER, LIST },
+        // Only with schedule.max_time_step
+        SolverOptionDefault{
+            "time_stepping", "number_iterations", "5 8 15", INTEGER, LIST },
+        SolverOptionDefault{
+            "time_stepping", "multiplier", "2 1 0.5", NUMBER, LIST },
+    };
+
+    constexpr std::array HYDRO_MECHANICS_PARAMETERS{
+        SolverOptionDefault{ "nonlinear", "type", "Newton", STRING },
+        SolverOptionDefault{ "nonlinear", "max_iter", "50", INTEGER },
+        SolverOptionDefault{ "linear", "solver_type", "SparseLU", STRING },
+        SolverOptionDefault{
+            "convergence", "abstols", "1e-15 1e-15 1e-15 1e-15", NUMBER, LIST },
+        SolverOptionDefault{
+            "convergence", "reltols", "1e-10 1e-10 1e-10 1e-10", NUMBER, LIST },
+        // Only with schedule.max_time_step
+        SolverOptionDefault{
+            "time_stepping", "number_iterations", "5 8 15", INTEGER, LIST },
+        SolverOptionDefault{
+            "time_stepping", "multiplier", "2 1 0.5", NUMBER, LIST },
+    };
+
+    constexpr std::array THERMO_HYDRO_MECHANICS_PARAMETERS{
+        SolverOptionDefault{ "nonlinear", "type", "Newton", STRING },
+        SolverOptionDefault{ "nonlinear", "max_iter", "50", INTEGER },
+        SolverOptionDefault{ "linear", "solver_type", "SparseLU", STRING },
+        SolverOptionDefault{ "convergence", "abstols",
+            "1e-15 1e-15 1e-15 1e-15 1e-15", NUMBER, LIST },
+        SolverOptionDefault{ "convergence", "reltols",
+            "1e-10 1e-10 1e-10 1e-10 1e-10", NUMBER, LIST },
+        // Only with schedule.max_time_step
+        SolverOptionDefault{
+            "time_stepping", "number_iterations", "5 8 15", INTEGER, LIST },
+        SolverOptionDefault{
+            "time_stepping", "multiplier", "2 1 0.5", NUMBER, LIST },
+    };
 
     bool is_valid_ogs_name( std::string_view name )
     {
@@ -197,20 +303,6 @@ namespace
                && dynamic_cast< const geode::DeadOilFluid* >( &flow.fluid() )
                       != nullptr
                && is_water_oil( flow.fluid().phases() );
-    }
-
-    // Process of a SinglePhaseFlow of a SinglePhaseFluid
-    geode::internal::OGS_PROCESS single_phase_process(
-        const geode::PhysicalProblem& problem )
-    {
-        using geode::internal::OGS_PROCESS;
-        const auto is_thermal = problem.thermal().has_value();
-        if( problem.solid_mechanics() )
-        {
-            return is_thermal ? OGS_PROCESS::thermo_hydro_mechanics
-                              : OGS_PROCESS::hydro_mechanics;
-        }
-        return is_thermal ? OGS_PROCESS::ht : OGS_PROCESS::liquid_flow;
     }
 
     const geode::HydrocarbonPvtTable& oil_table(
@@ -439,27 +531,97 @@ namespace geode::internal
         return naming;
     }
 
+    std::optional< OGS_PROCESS > ogs_simulation_process(
+        const SimulationDescription& simulation )
+    {
+        switch( simulation.flow )
+        {
+            case SIMULATION_FLOW::none:
+                if( simulation.mechanics )
+                {
+                    return OGS_PROCESS::small_deformation;
+                }
+                return std::nullopt;
+            case SIMULATION_FLOW::single_phase:
+                if( simulation.mechanics )
+                {
+                    return simulation.thermal
+                               ? OGS_PROCESS::thermo_hydro_mechanics
+                               : OGS_PROCESS::hydro_mechanics;
+                }
+                return simulation.thermal ? OGS_PROCESS::ht
+                                          : OGS_PROCESS::liquid_flow;
+            case SIMULATION_FLOW::multiphase:
+                if( simulation.thermal || simulation.mechanics )
+                {
+                    return std::nullopt;
+                }
+                return OGS_PROCESS::two_phase_flow_pp;
+        }
+        return std::nullopt;
+    }
+
     std::optional< OGS_PROCESS > ogs_process( const PhysicalProblem& problem )
     {
-        const auto has_mechanics = problem.solid_mechanics().has_value();
-        if( has_mechanics && !problem.has_flow() )
+        // Thermal parameters without flow are a checker error, not a reason
+        // to have no process
+        if( problem.solid_mechanics() && !problem.has_flow() )
         {
             return OGS_PROCESS::small_deformation;
         }
-        if( !problem.has_flow() || !problem.flow().has_fluid() )
+        const auto simulation_name = simulation_of( problem );
+        if( !simulation_name )
+        {
+            return std::nullopt;
+        }
+        const auto process = ogs_simulation_process(
+            simulation_description( simulation_name.value() ) );
+        if( !process )
         {
             return std::nullopt;
         }
         const auto& flow = problem.flow();
-        if( is_single_phase( flow ) )
-        {
-            return single_phase_process( problem );
-        }
-        if( problem.thermal() || has_mechanics || !is_water_oil_flow( flow ) )
+        const auto has_process_fluid = process == OGS_PROCESS::two_phase_flow_pp
+                                           ? is_water_oil_flow( flow )
+                                           : is_single_phase( flow );
+        if( !has_process_fluid )
         {
             return std::nullopt;
         }
-        return OGS_PROCESS::two_phase_flow_pp;
+        return process;
+    }
+
+    absl::Span< const SolverOptionDefault > ogs_solver_parameters(
+        OGS_PROCESS process )
+    {
+        switch( process )
+        {
+            case OGS_PROCESS::liquid_flow:
+                return LIQUID_FLOW_PARAMETERS;
+            case OGS_PROCESS::two_phase_flow_pp:
+                return TWO_PHASE_FLOW_PARAMETERS;
+            case OGS_PROCESS::ht:
+                return HT_PARAMETERS;
+            case OGS_PROCESS::small_deformation:
+                return SMALL_DEFORMATION_PARAMETERS;
+            case OGS_PROCESS::hydro_mechanics:
+                return HYDRO_MECHANICS_PARAMETERS;
+            case OGS_PROCESS::thermo_hydro_mechanics:
+                return THERMO_HYDRO_MECHANICS_PARAMETERS;
+        }
+        return {};
+    }
+
+    std::vector< SolverOptionDefault > ogs_solver_option_defaults(
+        const SimulationDescription& simulation )
+    {
+        const auto process = ogs_simulation_process( simulation );
+        if( !process )
+        {
+            return {};
+        }
+        const auto parameters = ogs_solver_parameters( process.value() );
+        return { parameters.begin(), parameters.end() };
     }
 
     bool has_temperature( OGS_PROCESS process )

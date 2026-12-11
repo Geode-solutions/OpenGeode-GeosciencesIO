@@ -165,13 +165,6 @@ namespace geode::internal
         double default_porosity{ 0 };
     };
 
-    enum struct SOLVER_PHYSICS
-    {
-        flow,
-        mechanics,
-        poromechanics
-    };
-
     class GeosSimulationWriter::Impl
     {
     public:
@@ -645,7 +638,7 @@ namespace geode::internal
             }
             set_real_attribute(
                 solver, "initialDt", problem_.schedule().initial_time_step );
-            write_solver_parameters( solver, SOLVER_PHYSICS::flow );
+            write_solver_parameters( solver, GEOS_SOLVER_PHYSICS::flow );
         }
 
         void write_mechanics_solver( pugi::xml_node& solvers ) const
@@ -659,7 +652,7 @@ namespace geode::internal
                 solver, "targetRegions", geos_names( region_names() ) );
             set_real_attribute(
                 solver, "initialDt", problem_.schedule().initial_time_step );
-            write_solver_parameters( solver, SOLVER_PHYSICS::mechanics );
+            write_solver_parameters( solver, GEOS_SOLVER_PHYSICS::mechanics );
         }
 
         // Fully implicit: GEOS uses the initial time step and the solver
@@ -681,34 +674,27 @@ namespace geode::internal
             }
             set_real_attribute(
                 solver, "initialDt", problem_.schedule().initial_time_step );
-            write_solver_parameters( solver, SOLVER_PHYSICS::poromechanics );
+            write_solver_parameters(
+                solver, GEOS_SOLVER_PHYSICS::poromechanics );
         }
 
+        // Each parameter goes to the solver child of its role
         void write_solver_parameters(
-            pugi::xml_node& solver, SOLVER_PHYSICS physics ) const
+            pugi::xml_node& solver, GEOS_SOLVER_PHYSICS physics ) const
         {
-            auto nonlinear = solver.append_child( "NonlinearSolverParameters" );
-            set_attribute( nonlinear, "newtonTol", "1e-6" );
-            set_attribute( nonlinear, "newtonMaxIter", "15" );
-            if( physics != SOLVER_PHYSICS::mechanics )
+            const auto multiphase =
+                physics != GEOS_SOLVER_PHYSICS::mechanics && is_multiphase();
+            for( const auto& parameter :
+                geos_solver_parameters( physics, multiphase ) )
             {
-                set_attribute( nonlinear, "maxTimeStepCuts", "10" );
-            }
-            auto linear = solver.append_child( "LinearSolverParameters" );
-            if( physics == SOLVER_PHYSICS::poromechanics
-                || ( physics == SOLVER_PHYSICS::flow && is_multiphase() ) )
-            {
-                set_attribute( linear, "solverType", "fgmres" );
-                set_attribute( linear, "preconditionerType", "mgr" );
-                set_attribute(
-                    linear, "krylovTol", is_multiphase() ? "1e-5" : "1e-8" );
-                return;
-            }
-            set_attribute( linear, "solverType", "gmres" );
-            set_attribute( linear, "preconditionerType", "amg" );
-            if( physics == SOLVER_PHYSICS::mechanics )
-            {
-                set_attribute( linear, "krylovTol", "1e-8" );
+                const std::string element{ geos_solver_parameters_element(
+                    parameter.role ) };
+                auto node = solver.child( element.c_str() );
+                if( !node )
+                {
+                    node = solver.append_child( element.c_str() );
+                }
+                set_attribute( node, parameter.name, parameter.text );
             }
         }
 
