@@ -46,71 +46,75 @@ std::shared_ptr< geode::ReadOnlyAttribute< T > > find_attribute(
     const geode::LightRegularGrid3D& grid, std::string_view name )
 {
     const auto ids =
-        grid.grid_vertex_attribute_manager().attribute_ids_matching_name(
-            name );
+        grid.cell_attribute_manager().attribute_ids_matching_name( name );
     geode::OpenGeodeGeosciencesIOMeshException::test(
         ids.has_value() && ids->size() == 1, "Attribute ", name,
         " should exist once" );
     auto attribute =
-        grid.grid_vertex_attribute_manager().find_read_only_attribute< T >(
+        grid.cell_attribute_manager().find_read_only_attribute< T >(
             ids->front() );
     geode::OpenGeodeGeosciencesIOMeshException::test(
         attribute != nullptr, "Attribute ", name, " has wrong type" );
     return attribute;
 }
 
-void check_vertex( const geode::LightRegularGrid3D& grid,
-    const geode::LightRegularGrid3D::VertexIndices& indices,
+void check_cell( const geode::LightRegularGrid3D& grid,
+    const geode::LightRegularGrid3D::CellIndices& indices,
     const geode::Point3D& point,
     bool topo,
     bool site,
     double layer_id,
     double pollutant )
 {
-    const auto vertex = grid.vertex_index( indices );
+    const auto cell = grid.cell_index( indices );
     geode::OpenGeodeGeosciencesIOMeshException::test(
-        grid.point( vertex ).inexact_equal( point ), "Wrong point for vertex ",
-        vertex );
+        grid.cell_barycenter( indices ).inexact_equal( point ),
+        "Wrong barycenter for cell ", cell );
     geode::OpenGeodeGeosciencesIOMeshException::test(
-        find_attribute< bool >( grid, "topo" )->value( vertex ) == topo,
-        "Wrong topo value for vertex ", vertex );
+        find_attribute< bool >( grid, "topo" )->value( cell ) == topo,
+        "Wrong topo value for cell ", cell );
     geode::OpenGeodeGeosciencesIOMeshException::test(
-        find_attribute< bool >( grid, "site" )->value( vertex ) == site,
-        "Wrong site value for vertex ", vertex );
+        find_attribute< bool >( grid, "site" )->value( cell ) == site,
+        "Wrong site value for cell ", cell );
     geode::OpenGeodeGeosciencesIOMeshException::test(
-        find_attribute< double >( grid, "layer_id" )->value( vertex )
-            == layer_id,
-        "Wrong layer_id value for vertex ", vertex );
+        find_attribute< double >( grid, "layer_id" )->value( cell ) == layer_id,
+        "Wrong layer_id value for cell ", cell );
     geode::OpenGeodeGeosciencesIOMeshException::test(
-        find_attribute< double >( grid, "pollutant" )->value( vertex )
+        find_attribute< double >( grid, "pollutant" )->value( cell )
             == pollutant,
-        "Wrong pollutant value for vertex ", vertex );
+        "Wrong pollutant value for cell ", cell );
 }
 
 void check_grid( const geode::LightRegularGrid3D& grid )
 {
     geode::OpenGeodeGeosciencesIOMeshException::test(
-        grid.nb_cells_in_direction( 0 ) == 19
-            && grid.nb_cells_in_direction( 1 ) == 19
-            && grid.nb_cells_in_direction( 2 ) == 13,
-        "Wrong number of cells" );
+        grid.nb_cells_in_direction( 0 ) == 20
+            && grid.nb_cells_in_direction( 1 ) == 20
+            && grid.nb_cells_in_direction( 2 ) == 14,
+        "Wrong number of cells in directions" );
     geode::OpenGeodeGeosciencesIOMeshException::test(
-        grid.nb_grid_vertices() == 5600, "Wrong number of vertices" );
+        grid.nb_cells() == 5600, "Wrong number of cells" );
+    geode::OpenGeodeGeosciencesIOMeshException::test(
+        grid.nb_grid_vertices() == 21 * 21 * 15, "Wrong number of vertices" );
+    geode::OpenGeodeGeosciencesIOMeshException::test(
+        grid.grid_point( { 0, 0, 0 } )
+            .inexact_equal( geode::Point3D{ { 0, 0, 9.5 } } ),
+        "Wrong grid origin" );
     for( const auto& name : { "x", "y", "z" } )
     {
         geode::OpenGeodeGeosciencesIOMeshException::test(
-            !grid.grid_vertex_attribute_manager()
+            !grid.cell_attribute_manager()
                 .attribute_ids_matching_name( name )
                 .has_value(),
             "Coordinate ", name, " should not be an attribute" );
     }
-    check_vertex( grid, { 0, 0, 0 }, geode::Point3D{ { 2.5, 2.5, 10 } }, true,
+    check_cell( grid, { 0, 0, 0 }, geode::Point3D{ { 2.5, 2.5, 10 } }, true,
         false, 1, 4.2169650342859424e-132 );
-    check_vertex( grid, { 0, 0, 8 }, geode::Point3D{ { 2.5, 2.5, 18 } }, false,
+    check_cell( grid, { 0, 0, 8 }, geode::Point3D{ { 2.5, 2.5, 18 } }, false,
         false, 0, 4.2169650342859424e-132 );
-    check_vertex( grid, { 9, 1, 0 }, geode::Point3D{ { 47.5, 7.5, 10 } }, true,
+    check_cell( grid, { 9, 1, 0 }, geode::Point3D{ { 47.5, 7.5, 10 } }, true,
         true, 1, 4.216965034285796e-51 );
-    check_vertex( grid, { 5, 3, 7 }, geode::Point3D{ { 27.5, 17.5, 17 } }, true,
+    check_cell( grid, { 5, 3, 7 }, geode::Point3D{ { 27.5, 17.5, 17 } }, true,
         false, 4, 1.3335214321633148e-43 );
 }
 
@@ -139,26 +143,26 @@ void test_unordered_records()
     const auto grid = geode::load_one(
         geode::load_light_regular_grid< 3 >( filename ), filename );
     geode::OpenGeodeGeosciencesIOMeshException::test(
-        grid.nb_cells_in_direction( 0 ) == 1
-            && grid.nb_cells_in_direction( 1 ) == 1
-            && grid.nb_cells_in_direction( 2 ) == 1,
+        grid.nb_cells_in_direction( 0 ) == 2
+            && grid.nb_cells_in_direction( 1 ) == 2
+            && grid.nb_cells_in_direction( 2 ) == 2,
         "Wrong number of cells for unordered grid" );
     geode::OpenGeodeGeosciencesIOMeshException::test(
         grid.name() == "unordered", "Wrong name for unordered grid" );
     geode::OpenGeodeGeosciencesIOMeshException::test(
-        !grid.grid_vertex_attribute_manager()
+        !grid.cell_attribute_manager()
             .attribute_ids_matching_name( "label" )
             .has_value(),
         "String values should be ignored" );
     const auto attribute = find_attribute< double >( grid, "value" );
-    for( const auto vertex : geode::Range{ grid.nb_grid_vertices() } )
+    for( const auto cell : geode::Range{ grid.nb_cells() } )
     {
-        const auto& point = grid.point( vertex );
+        const auto center = grid.cell_barycenter( grid.cell_indices( cell ) );
         geode::OpenGeodeGeosciencesIOMeshException::test(
-            attribute->value( vertex )
-                == point.value( 0 ) + 10. * point.value( 1 )
-                       + 100. * ( point.value( 2 ) - 5. ),
-            "Wrong value for unordered vertex ", vertex );
+            attribute->value( cell )
+                == center.value( 0 ) + 10. * center.value( 1 )
+                       + 100. * ( center.value( 2 ) - 5. ),
+            "Wrong value for unordered cell ", cell );
     }
 }
 
@@ -183,7 +187,7 @@ void test_invalid_grid( std::string_view filename, std::string_view content )
 
 void test_invalid_grids()
 {
-    test_invalid_grid( "duplicated_vertex_grid.json", R"({
+    test_invalid_grid( "duplicated_cell_grid.json", R"({
         "grid_df": [
             { "x": 0, "y": 0, "z": 0 },
             { "x": 1, "y": 0, "z": 0 },
@@ -215,7 +219,7 @@ void test_invalid_grids()
 
 void test_overflowing_grid()
 {
-    // 131072 x 32769 x 1 vertices wraps to 131072 in 32 bits, the number of
+    // 131072 x 32769 x 1 cells wraps to 131072 in 32 bits, the number of
     // records
     constexpr auto filename = "overflowing_grid.json";
     {
@@ -253,19 +257,18 @@ void test_sparse_attributes()
     {
         const auto attribute =
             find_attribute< double >( grid, absl::StrCat( "key", record ) );
-        const auto vertex =
-            grid.vertex_index( { static_cast< geode::index_t >( record % 10 ),
+        const auto cell =
+            grid.cell_index( { static_cast< geode::index_t >( record % 10 ),
                 static_cast< geode::index_t >( ( record / 10 ) % 10 ),
                 static_cast< geode::index_t >( record / 100 ) } );
-        for( const auto other : geode::Range{ grid.nb_grid_vertices() } )
+        for( const auto other : geode::Range{ grid.nb_cells() } )
         {
             geode::OpenGeodeGeosciencesIOMeshException::test(
-                attribute->has_value( other ) == ( other == vertex ),
-                "Only one vertex should have a value for key", record );
+                attribute->has_value( other ) == ( other == cell ),
+                "Only one cell should have a value for key", record );
         }
         geode::OpenGeodeGeosciencesIOMeshException::test(
-            attribute->value( vertex ) == record, "Wrong value for key",
-            record );
+            attribute->value( cell ) == record, "Wrong value for key", record );
     }
 }
 
@@ -283,8 +286,48 @@ void test_truncated_after_grid()
     const auto grid = geode::load_one(
         geode::load_light_regular_grid< 3 >( filename ), filename );
     geode::OpenGeodeGeosciencesIOMeshException::test(
-        grid.nb_grid_vertices() == 8,
-        "Grid before the parse error should be loaded" );
+        grid.nb_cells() == 8, "Grid before the parse error should be loaded" );
+}
+
+void test_single_layer_grid()
+{
+    constexpr auto filename = "single_layer_grid.json";
+    write_file( filename, R"({
+        "grid_df": [
+            { "x": 0, "y": 0, "z": 5, "value": 1 },
+            { "x": 2, "y": 0, "z": 5, "value": 2 },
+            { "x": 0, "y": 3, "z": 5, "value": 3 },
+            { "x": 2, "y": 3, "z": 5, "value": 4 }
+        ]
+    })" );
+    const auto grid = geode::load_one(
+        geode::load_light_regular_grid< 3 >( filename ), filename );
+    geode::OpenGeodeGeosciencesIOMeshException::test(
+        grid.nb_cells_in_direction( 0 ) == 2
+            && grid.nb_cells_in_direction( 1 ) == 2
+            && grid.nb_cells_in_direction( 2 ) == 1,
+        "Wrong number of cells for single layer grid" );
+    geode::OpenGeodeGeosciencesIOMeshException::test(
+        grid.cell_length_in_direction( 0 ) == 2
+            && grid.cell_length_in_direction( 1 ) == 3
+            && grid.cell_length_in_direction( 2 ) == 1,
+        "Wrong cell lengths for single layer grid" );
+    geode::OpenGeodeGeosciencesIOMeshException::test(
+        grid.grid_point( { 0, 0, 0 } )
+            .inexact_equal( geode::Point3D{ { -1, -1.5, 4.5 } } ),
+        "Wrong origin for single layer grid" );
+    const auto attribute = find_attribute< double >( grid, "value" );
+    const std::array<
+        std::pair< geode::LightRegularGrid3D::CellIndices, double >, 4 >
+        expected_values{ { { { 0, 0, 0 }, 1 }, { { 1, 0, 0 }, 2 },
+            { { 0, 1, 0 }, 3 }, { { 1, 1, 0 }, 4 } } };
+    for( const auto& [indices, value] : expected_values )
+    {
+        const auto cell = grid.cell_index( indices );
+        geode::OpenGeodeGeosciencesIOMeshException::test(
+            attribute->value( cell ) == value,
+            "Wrong value for single layer cell ", cell );
+    }
 }
 
 void check_coordinate_system(
@@ -379,6 +422,7 @@ int main()
         test_overflowing_grid();
         test_sparse_attributes();
         test_truncated_after_grid();
+        test_single_layer_grid();
         test_coordinate_system();
 
         geode::Logger::info( "[TEST SUCCESS]" );
