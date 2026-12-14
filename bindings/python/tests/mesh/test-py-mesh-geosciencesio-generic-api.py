@@ -144,9 +144,9 @@ def test_loading():
     grid = load(opengeode.RegularGrid3D, "test.vo")
     check(grid.nb_cells() == 1000, "Wrong cells of test.vo")
     grid = load(opengeode.LightRegularGrid3D, "data.json")
-    check(grid.nb_cells() == 4693, "Wrong cells of data.json")
+    check(grid.nb_cells() == 5600, "Wrong cells of data.json")
     check(
-        [grid.nb_cells_in_direction(i) for i in range(3)] == [19, 19, 13],
+        [grid.nb_cells_in_direction(i) for i in range(3)] == [20, 20, 14],
         "Wrong cells per direction of data.json",
     )
     # The .tif extension is registered as well as .tiff
