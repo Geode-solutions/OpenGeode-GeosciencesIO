@@ -34,7 +34,8 @@ Formats (extensions) by type
   Skua xml.
 - Wells: Well (an OpenGeode-Geosciences type) reads wl, dat, dev, txt (point
   trajectories or Petrel well heads), csv (drillholes), json (drillholes) and
-  las; geosciences.load_well returns the list of the Wells of a file.
+  las, and writes vtpc; geosciences.load_well returns the list of the Wells of
+  a file.
 - Simulation: a checker registered as "geos" in SimulationCheckerFactory
   verifies that a PhysicalProblem has what the GEOS simulator needs.
 

@@ -37,18 +37,49 @@
 namespace geode::internal
 {
     /*!
+     * VTPC output of a model with Horizons and StratigraphicUnits:
+     * the generic model assembly, the derived classes add the
+     * Horizons and StratigraphicUnits groups with write_stratigraphic_groups
+     */
+    template < typename Model, index_t dimension >
+    class VTPCStratigraphicOutputImpl
+        : public detail::VTPCOutputImpl< Model, dimension >
+    {
+    public:
+        VTPCStratigraphicOutputImpl(
+            std::string_view filename, const Model& model )
+            : detail::VTPCOutputImpl< Model, dimension >{ filename, model }
+        {
+        }
+
+    protected:
+        void write_stratigraphic_groups( pugi::xml_node assembly_root )
+        {
+            const auto& model = this->mesh();
+            this->add_assembly_collections( assembly_root, "Horizons",
+                model.horizons(), [&model]( const auto& horizon ) {
+                    return model.horizon_items( horizon );
+                } );
+            this->add_assembly_collections( assembly_root, "StratigraphicUnits",
+                model.stratigraphic_units(), [&model]( const auto& unit ) {
+                    return model.stratigraphic_unit_items( unit );
+                } );
+        }
+    };
+
+    /*!
      * VTPC output of a geological model (StructuralModel, CrossSection):
      * the generic model assembly plus the Faults, Horizons,
      * StratigraphicUnits and FaultBlocks groups
      */
     template < typename Model, index_t dimension >
     class VTPCGeosciencesOutputImpl
-        : public detail::VTPCOutputImpl< Model, dimension >
+        : public VTPCStratigraphicOutputImpl< Model, dimension >
     {
     public:
         VTPCGeosciencesOutputImpl(
             std::string_view filename, const Model& model )
-            : detail::VTPCOutputImpl< Model, dimension >{ filename, model }
+            : VTPCStratigraphicOutputImpl< Model, dimension >{ filename, model }
         {
         }
 
@@ -62,14 +93,7 @@ namespace geode::internal
                 model.faults(), [&model]( const auto& fault ) {
                     return model.fault_items( fault );
                 } );
-            this->add_assembly_collections( assembly_root, "Horizons",
-                model.horizons(), [&model]( const auto& horizon ) {
-                    return model.horizon_items( horizon );
-                } );
-            this->add_assembly_collections( assembly_root, "StratigraphicUnits",
-                model.stratigraphic_units(), [&model]( const auto& unit ) {
-                    return model.stratigraphic_unit_items( unit );
-                } );
+            this->write_stratigraphic_groups( assembly_root );
             this->add_assembly_collections( assembly_root, "FaultBlocks",
                 model.fault_blocks(), [&model]( const auto& fault_block ) {
                     return model.fault_block_items( fault_block );
