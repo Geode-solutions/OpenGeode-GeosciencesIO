@@ -490,7 +490,8 @@ namespace
             geode::OpenGeodeException::TYPE::data,
             "[OgsExporter] A two-phase relative permeability needs one "
             "table" );
-        const auto& table = law.tables()[0];
+        const auto tables = law.tables();
+        const auto& table = tables[0];
         std::array< geode::internal::OgsCurve, 2 > curves;
         curves[0].coords = table.wetting_kr.saturations;
         curves[0].values = table.wetting_kr.values;

@@ -1464,7 +1464,8 @@ namespace geode::internal
     OgsWellMesh OgsExporterImpl< Model >::build_well_mesh(
         index_t well_id, const AABBTree3D& aabb ) const
     {
-        const auto& name = this->well_names()[well_id];
+        const auto names = this->well_names();
+        const auto& name = names[well_id];
         return { name, absl::StrCat( this->prefix(), "_well_", name ),
             point_vertices( *this->well_perforations()[well_id], aabb,
                 { "Perforation", absl::StrCat( "well ", name ) } ) };
