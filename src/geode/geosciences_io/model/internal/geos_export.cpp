@@ -466,10 +466,12 @@ namespace geode::internal
             return;
         }
         const auto aabb = create_aabb_tree( solid_->mesh() );
-        for( const auto well_id : Indices{ this->well_perforations() } )
+        const auto perforations = this->well_perforations();
+        const auto names = this->well_names();
+        for( const auto well_id : Indices{ perforations } )
         {
-            const auto& well = this->well_perforations()[well_id];
-            const auto& well_name = this->well_names()[well_id];
+            const auto& well = perforations[well_id];
+            const auto& well_name = names[well_id];
             BoundingBox3D perf_box;
             bool has_perforated_cell{ false };
             for( const auto point_id : Range( well->nb_vertices() ) )
