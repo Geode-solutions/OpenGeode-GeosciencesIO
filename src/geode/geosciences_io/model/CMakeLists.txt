@@ -67,6 +67,7 @@ add_geode_library(
         "internal/shp_input.cpp"
         "internal/vtpc_cross_section_output.cpp"
         "internal/vtpc_structural_model_output.cpp"
+        "internal/vtpc_well_output.cpp"
         "internal/well_units.cpp"
         "internal/wl_well_input.cpp"
     PUBLIC_HEADERS
@@ -119,6 +120,7 @@ add_geode_library(
         "internal/vtpc_cross_section_output.hpp"
         "internal/vtpc_geosciences_output_impl.hpp"
         "internal/vtpc_structural_model_output.hpp"
+        "internal/vtpc_well_output.hpp"
         "internal/well_units.hpp"
         "internal/wl_well_input.hpp"
     PUBLIC_DEPENDENCIES

@@ -34,6 +34,7 @@
 #include <geode/geosciences/explicit/representation/io/cross_section_output.hpp>
 #include <geode/geosciences/explicit/representation/io/structural_model_input.hpp>
 #include <geode/geosciences/explicit/representation/io/structural_model_output.hpp>
+#include <geode/geosciences/explicit/representation/io/well_output.hpp>
 #include <geode/geosciences/implicit/representation/io/horizons_stack_input.hpp>
 #include <geode/geosciences/simulation/common.hpp>
 #include <geode/geosciences/simulation/helpers/simulation_catalog.hpp>
@@ -59,6 +60,7 @@
 #include <geode/geosciences_io/model/internal/shp_input.hpp>
 #include <geode/geosciences_io/model/internal/vtpc_cross_section_output.hpp>
 #include <geode/geosciences_io/model/internal/vtpc_structural_model_output.hpp>
+#include <geode/geosciences_io/model/internal/vtpc_well_output.hpp>
 #include <geode/geosciences_io/model/internal/wl_well_input.hpp>
 
 namespace
@@ -126,6 +128,13 @@ namespace
             geode::internal::LASInput::extension().data() );
     }
 
+    void register_well_output()
+    {
+        geode::WellOutputFactory::register_creator<
+            geode::internal::VTPCWellOutput >(
+            geode::internal::VTPCWellOutput::extension().data() );
+    }
+
     void register_brep_output()
     {
         geode::BRepOutputFactory::register_creator<
@@ -181,6 +190,7 @@ namespace geode
         register_cross_section_output();
         register_section_input();
         register_well_input();
+        register_well_output();
         register_brep_output();
         register_horizons_stack_input();
         register_simulation_checkers();

@@ -158,6 +158,7 @@ add_geode_test(
         OpenGeode::mesh
         OpenGeode::model
         OpenGeode-Geosciences::explicit
+        OpenGeode-IO::mesh
         pugixml::pugixml
         ${PROJECT_NAME}::model
 )

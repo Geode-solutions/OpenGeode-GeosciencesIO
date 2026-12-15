@@ -75,7 +75,7 @@ def check_extensions_of_documentation(documentation):
         opengeode.Section: (["shp", "shz"], []),
         opengeode_geosciences.Well: (
             ["wl", "dat", "dev", "txt", "csv", "json", "las"],
-            [],
+            ["vtpc"],
         ),
         opengeode.BRep: ([], ["ml", "fem"]),
         opengeode_geosciences.HorizonsStack3D: (["xml"], []),

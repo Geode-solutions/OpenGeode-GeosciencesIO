@@ -23,7 +23,9 @@
 
 #include <geode/tests_config.hpp>
 
+#include <array>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -47,6 +49,9 @@
 #include <geode/mesh/core/edged_curve.hpp>
 #include <geode/mesh/core/surface_mesh.hpp>
 
+#include <geode/model/helpers/component_mesh_point3d.hpp>
+#include <geode/model/helpers/convert_to_wire.hpp>
+#include <geode/model/mixin/core/corner.hpp>
 #include <geode/model/mixin/core/line.hpp>
 #include <geode/model/mixin/core/surface.hpp>
 
@@ -54,11 +59,16 @@
 #include <geode/geosciences/explicit/mixin/core/horizon.hpp>
 #include <geode/geosciences/explicit/mixin/core/stratigraphic_unit.hpp>
 #include <geode/geosciences/explicit/representation/builder/cross_section_builder.hpp>
+#include <geode/geosciences/explicit/representation/builder/well_builder.hpp>
 #include <geode/geosciences/explicit/representation/core/cross_section.hpp>
 #include <geode/geosciences/explicit/representation/core/structural_model.hpp>
+#include <geode/geosciences/explicit/representation/core/well.hpp>
 #include <geode/geosciences/explicit/representation/io/cross_section_output.hpp>
 #include <geode/geosciences/explicit/representation/io/structural_model_input.hpp>
 #include <geode/geosciences/explicit/representation/io/structural_model_output.hpp>
+#include <geode/geosciences/explicit/representation/io/well_output.hpp>
+
+#include <geode/io/mesh/detail/vtk_crs.hpp>
 
 #include <geode/geosciences_io/model/common.hpp>
 
@@ -294,6 +304,135 @@ namespace
                 && !root.child( "BlockCollections" ),
             "A CrossSection should not have blocks" );
     }
+
+    /// Parses the XML part of a written VTK file, the raw AppendedData is
+    /// left out
+    pugi::xml_node load_poly_data(
+        pugi::xml_document& document, const std::string& filename )
+    {
+        std::ifstream file{ filename, std::ios::binary };
+        std::string content{ std::istreambuf_iterator< char >{ file },
+            std::istreambuf_iterator< char >{} };
+        const auto appended = content.find( "<AppendedData" );
+        if( appended != std::string::npos )
+        {
+            content.resize( appended );
+            content.append( "</VTKFile>" );
+        }
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            static_cast< bool >(
+                document.load_buffer( content.data(), content.size() ) ),
+            filename, " should be a valid XML file" );
+        return document.child( "VTKFile" ).child( "PolyData" );
+    }
+
+    /// A Well along a 3D trajectory, with one inner Corner splitting it into
+    /// two Lines: one Horizon on the inner Corner and one StratigraphicUnit
+    /// per Line
+    geode::Well build_well()
+    {
+        auto curve = geode::EdgedCurve3D::create();
+        auto curve_builder = geode::EdgedCurveBuilder3D::create( *curve );
+        curve_builder->create_point( geode::Point3D{ { 0, 0, 0 } } );
+        curve_builder->create_point( geode::Point3D{ { 0, 0, -3 } } );
+        curve_builder->create_point( geode::Point3D{ { 4, 0, -3 } } );
+        curve_builder->create_edge( 0, 1 );
+        curve_builder->create_edge( 1, 2 );
+        const std::array< geode::index_t, 1 > corner_vertices{ 1 };
+        geode::Well well{ geode::convert_curve_into_wire(
+            *curve, corner_vertices ) };
+        geode::WellBuilder builder{ well };
+        const auto& horizon = well.horizon( builder.add_horizon() );
+        builder.set_horizon_name( horizon, "my horizon" );
+        for( const auto& corner : well.corners() )
+        {
+            if( range_size( well.incidences( corner ) ) == 2 )
+            {
+                builder.add_corner_in_horizon( corner, horizon );
+            }
+        }
+        for( const auto& line : well.lines() )
+        {
+            builder.add_line_in_stratigraphic_unit( line,
+                well.stratigraphic_unit( builder.add_stratigraphic_unit() ) );
+        }
+        return well;
+    }
+
+    void test_well()
+    {
+        const auto well = build_well();
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            well.nb_corners() == 3 && well.nb_lines() == 2
+                && well.nb_horizons() == 1
+                && well.nb_stratigraphic_units() == 2,
+            "The Well should have 3 Corners, 2 Lines, 1 Horizon and 2 "
+            "StratigraphicUnits" );
+        check_files( geode::save_well( well, "vtpc_well.vtpc" ) );
+        VTPCContent content;
+        load_vtpc( "vtpc_well.vtpc", content );
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            content.dataset_files.size() == well.nb_corners() + well.nb_lines(),
+            "Each Corner and Line should be a partition" );
+        check_collections(
+            content, "Horizons", well.horizons(), well.nb_horizons(),
+            [&well]( const auto& horizon ) {
+                return range_size( well.horizon_items( horizon ) );
+            },
+            "vtpc_well/Corner_" );
+        check_collections(
+            content, "StratigraphicUnits", well.stratigraphic_units(),
+            well.nb_stratigraphic_units(),
+            [&well]( const auto& unit ) {
+                return range_size( well.stratigraphic_unit_items( unit ) );
+            },
+            "vtpc_well/Line_" );
+        const auto root = content.assembly.child( "assembly" );
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            static_cast< bool >(
+                root.child( "Horizons" ).child( "myhorizon" ) ),
+            "Horizon node should be named after the horizon" );
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            !root.child( "Faults" ) && !root.child( "FaultBlocks" ),
+            "A Well should not have Faults nor FaultBlocks" );
+        const auto components = root.child( "Components" );
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            !components.child( "Surfaces" ) && !components.child( "Blocks" ),
+            "A Well should only have Corners and Lines" );
+        const auto crs_array = geode::detail::crs_array_name(
+            3, geode::COMPONENT_MESH_3D_CRS_NAME );
+        const auto active_crs_array =
+            geode::detail::crs_array_name( 1, geode::detail::DEFAULT_CRS_NAME );
+        for( const auto& file : content.dataset_files )
+        {
+            pugi::xml_document document;
+            const auto poly_data = load_poly_data( document, file );
+            geode::OpenGeodeGeosciencesIOModelException::test(
+                static_cast< bool >( poly_data.child( "Piece" )
+                        .child( "PointData" )
+                        .find_child_by_attribute(
+                            "DataArray", "Name", crs_array.c_str() ) ),
+                file, " should have the ", crs_array, " array" );
+            geode::OpenGeodeGeosciencesIOModelException::test(
+                geode::detail::read_ascii_string_array(
+                    poly_data.child( "FieldData" )
+                        .find_child_by_attribute( "DataArray", "Name",
+                            geode::to_string( geode::detail::CRS_FIELD_DATA )
+                                .c_str() ) )
+                    == std::vector< std::string >{ crs_array },
+                file, " should list ", crs_array, " in its FieldData" );
+            geode::OpenGeodeGeosciencesIOModelException::test(
+                geode::detail::read_ascii_string_array(
+                    poly_data.child( "FieldData" )
+                        .find_child_by_attribute( "DataArray", "Name",
+                            geode::to_string(
+                                geode::detail::ACTIVE_CRS_FIELD_DATA )
+                                .c_str() ) )
+                    == std::vector< std::string >{ active_crs_array },
+                file, " should have ", active_crs_array,
+                " as active CRS in its FieldData" );
+        }
+    }
 } // namespace
 
 int main()
@@ -303,6 +442,7 @@ int main()
         geode::OpenGeodeGeosciencesIOModelLibrary::initialize();
         test_structural_model();
         test_cross_section();
+        test_well();
 
         geode::Logger::info( "TEST SUCCESS" );
         return 0;
