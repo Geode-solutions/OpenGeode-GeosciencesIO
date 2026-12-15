@@ -442,7 +442,10 @@ namespace
                         source_subject( source ), "well ", OGS_NAME_RULE );
                 }
                 // The Nodal source term is on the pressure only
-                if( is_thermal && source.rate > 0 )
+                if( is_thermal
+                    && absl::c_any_of( source.rates, []( double rate ) {
+                           return rate > 0;
+                       } ) )
                 {
                     report_.add_warning( SIMULATION_CHECK_STAGE::simulator,
                         source_subject( source ),

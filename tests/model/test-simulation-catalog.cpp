@@ -864,7 +864,8 @@ namespace
             "GEOS thermal multiphase fluid should be Co2BrineFluid only" );
         check( !has( thermal_multiphase, "heat_source_powers" ),
             "GEOS should have no heat source" );
-        check( !has( thermal_multiphase, "source_rate" ),
+        check( !has( thermal_multiphase, "source_times" )
+                   && !has( thermal_multiphase, "source_rates" ),
             "GEOS thermal simulations should have no source term" );
         check(
             absl::StrContains(
@@ -876,7 +877,8 @@ namespace
             geode::simulation_parameters( "geos", "multiphase_flow" );
         check( has_option( multiphase, "fluid_type", "DeadOilFluid" ),
             "GEOS isothermal multiphase should keep DeadOilFluid" );
-        check( has( multiphase, "source_rate" ),
+        check( has( multiphase, "source_times" )
+                   && has( multiphase, "source_rates" ),
             "GEOS isothermal flows should keep source terms" );
         const auto& temperature = get( multiphase, "initial_temperature" );
         check( temperature.mandatory
@@ -943,8 +945,13 @@ namespace
             "OGS HM should not need a grain density" );
         const auto single_phase =
             geode::simulation_parameters( "ogs", "single_phase_flow" );
-        check( has( single_phase, "source_rate" ),
+        check( has( single_phase, "source_times" )
+                   && has( single_phase, "source_rates" ),
             "OGS single phase flow should keep source terms" );
+        check(
+            absl::StrContains( get( single_phase, "source_times" ).description,
+                "also written at each rate change" ),
+            "OGS should tell that the rate changes add results" );
         const auto& reltol = get( single_phase, "convergence/reltol" );
         check( absl::StrContains( reltol.description, "DeltaX" )
                    && !absl::StrContains(

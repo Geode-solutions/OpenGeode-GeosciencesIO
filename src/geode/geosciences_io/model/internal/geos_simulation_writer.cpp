@@ -56,6 +56,7 @@
 #include <geode/geosciences_io/model/internal/geos_xml.hpp>
 #include <geode/geosciences_io/model/internal/simulation_regions.hpp>
 #include <geode/geosciences_io/model/internal/simulation_xml.hpp>
+#include <geode/geosciences_io/model/internal/source_term_schedule.hpp>
 
 namespace
 {
@@ -119,6 +120,12 @@ namespace
             weights.push_back( component.molar_weight );
         }
         return weights;
+    }
+
+    std::string source_rate_table_name( const geode::SourceTerm& source )
+    {
+        return absl::StrCat(
+            "sourceRate_", source.well, "_", source.component );
     }
 
     std::string pvt_table_name( geode::PHASE phase, std::string_view quantity )
@@ -261,8 +268,7 @@ namespace geode::internal
         {
             for( const auto& [source_id, source] : problem_.source_terms() )
             {
-                if( absl::c_find( context_.well_names, source.well )
-                    == context_.well_names.end() )
+                if( !has_perforated_cells( source ) )
                 {
                     Logger::warning( "[GeosExporter] Source term of well ",
                         source.well,
@@ -281,13 +287,24 @@ namespace geode::internal
                         absl::StrCat( component_index( source.component ) ) );
                 }
                 // GEOS source fluxes are positive when producing
-                set_real_attribute( node, "scale", -source.rate );
+                if( !has_rate_schedule( source ) )
+                {
+                    set_real_attribute( node, "scale", -source.rates.front() );
+                    continue;
+                }
+                set_real_attribute( node, "scale", -1. );
+                set_attribute(
+                    node, "functionName", source_rate_table_name( source ) );
             }
         }
 
         [[nodiscard]] bool has_functions() const
         {
-            return !tables_.empty();
+            return !tables_.empty()
+                   || absl::c_any_of(
+                       problem_.source_terms(), [this]( const auto& source ) {
+                           return has_rate_table( source.second );
+                       } );
         }
 
         void write_functions( pugi::xml_node& functions ) const
@@ -300,6 +317,7 @@ namespace geode::internal
                     node, "coordinates", geos_array( table.coordinates ) );
                 set_attribute( node, "values", geos_array( table.values ) );
             }
+            write_source_rate_tables( functions );
         }
 
         void write_events_and_outputs( pugi::xml_node& problem_node ) const
@@ -311,6 +329,7 @@ namespace geode::internal
             // GEOS runs the events of a cycle in order: outputs must come
             // before the solver to write the state at their own time
             write_output_events( events );
+            write_rate_change_events( events );
             auto solver_event = add_named_child(
                 events, "PeriodicEvent", "solverApplications" );
             set_attribute( solver_event, "target",
@@ -1170,6 +1189,57 @@ namespace geode::internal
                     composition, "component", absl::StrCat( component_id ) );
                 set_real_attribute( composition, "scale",
                     condition.composition()[component_id] );
+            }
+        }
+
+        [[nodiscard]] bool has_perforated_cells(
+            const SourceTerm& source ) const
+        {
+            return absl::c_linear_search( context_.well_names, source.well );
+        }
+
+        [[nodiscard]] bool has_rate_table( const SourceTerm& source ) const
+        {
+            return has_rate_schedule( source )
+                   && has_perforated_cells( source );
+        }
+
+        // Lower interpolation: each rate is held until the next time
+        void write_source_rate_tables( pugi::xml_node& functions ) const
+        {
+            for( const auto& [source_id, source] : problem_.source_terms() )
+            {
+                if( !has_rate_table( source ) )
+                {
+                    continue;
+                }
+                auto times = source.times;
+                const auto shifts =
+                    rate_change_shifts( times, problem_.schedule() );
+                for( const auto time_id : Indices{ times } )
+                {
+                    times[time_id] += shifts[time_id];
+                }
+                auto node = add_named_child( functions, "TableFunction",
+                    source_rate_table_name( source ) );
+                set_attribute( node, "inputVarNames", "{ time }" );
+                set_attribute( node, "interpolation", "lower" );
+                set_attribute( node, "coordinates", geos_array( times ) );
+                set_attribute( node, "values", geos_array( source.rates ) );
+            }
+        }
+
+        // Events without target: they only end a time step at each rate
+        // change, as GEOS applies a single rate to a whole step
+        void write_rate_change_events( pugi::xml_node& events ) const
+        {
+            const auto times =
+                rate_change_times( problem_, context_.well_names );
+            for( const auto time_id : Indices{ times } )
+            {
+                auto event = add_named_child( events, "SoloEvent",
+                    absl::StrCat( "rateChange_", time_id ) );
+                set_real_attribute( event, "targetTime", times[time_id] );
             }
         }
 

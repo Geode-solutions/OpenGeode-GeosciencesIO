@@ -71,6 +71,7 @@ add_geode_test(
         OpenGeode-Geosciences::simulation
         OpenGeode-IO::mesh
         OpenGeode-IO::model
+        pugixml::pugixml
         ${PROJECT_NAME}::model
 )
 add_geode_test(

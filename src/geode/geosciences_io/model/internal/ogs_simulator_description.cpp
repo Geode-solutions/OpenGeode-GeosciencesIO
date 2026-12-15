@@ -63,8 +63,8 @@ namespace
         }
     }
 
-    // checker:389-395 and rules is_water_oil, a fluid of oil and water: no gas
-    // anywhere
+    // checker report_unsupported_fluid and rules is_water_oil, a fluid of oil
+    // and water: no gas anywhere
     void remove_gas( Parameters& parameters )
     {
         for( const auto* name :
@@ -82,19 +82,19 @@ namespace
     // OGS TWOPHASE_FLOW_PP
     void adjust_two_phase( Parameters& parameters )
     {
-        // checker:376-380
+        // checker report_unsupported_fluid
         geode::remove_option( geode::find_parameter( parameters, "fluid_type" ),
             geode::Co2BrineFluid::type_name_static() );
         remove_gas( parameters );
         add_note( parameters, "fluid_phases",
             "OGS two-phase flow: water and oil only" );
-        // checker:497-503
+        // checker check_two_phase
         add_note( parameters, "material_permeability",
             "OGS two-phase flow needs an isotropic permeability" );
-        // ogs_export.cpp:828-834
+        // ogs_export.cpp transfer_cell_properties
         add_note( parameters, "permeability",
             "OGS two-phase flow needs an isotropic permeability" );
-        // checker:512-523
+        // checker check_two_phase
         auto& capillary_pressure =
             geode::find_parameter( parameters, "capillary_pressure_type" );
         capillary_pressure.mandatory = true;
@@ -103,25 +103,24 @@ namespace
             "needs one, the capillary pressure is an unknown of OGS";
         geode::find_parameter( parameters, "capillary_pressure_phases" )
             .mandatory = true;
-        // checker:504-510 and :524-527, rules table_saturation and
-        // table_relperm
+        // checker check_law, rules table_saturation and table_relperm
         for( const auto* name :
             { "relative_permeability_type", "capillary_pressure_type" } )
         {
             add_note( parameters, name, "OGS: a table law has one table" );
         }
-        // checker:524-527, rules brooks_corey_saturation
+        // checker check_law, rules brooks_corey_saturation
         add_note( parameters, "capillary_entry_pressures",
             "OGS: the water entry pressure must be positive" );
-        // checker:524-527, rules table_saturation
+        // checker check_law, rules table_saturation
         add_note( parameters, "capillary_pressure_values",
             "OGS: strictly decreasing with the water saturation" );
-        // checker:488-492
-        remove_parameters(
-            parameters, std::array< std::string_view, 3 >{ "source_well",
-                            "source_component", "source_rate" } );
-        // checker:319-324 refuses the gas fraction, :732-733 ignores the oil
-        // one
+        // checker check_two_phase
+        remove_parameters( parameters,
+            std::array< std::string_view, 4 >{ "source_well",
+                "source_component", "source_times", "source_rates" } );
+        // checker check_boundary_conditions refuses the gas fraction,
+        // check_properties ignores the oil one
         remove_parameters( parameters,
             std::array< std::string_view, 2 >{
                 "boundary_gas_fraction", "boundary_oil_fraction" } );
@@ -130,7 +129,7 @@ namespace
     void adjust_flow(
         const geode::SimulationDescription& simulation, Parameters& parameters )
     {
-        // checker:401-413
+        // checker check_material_names
         add_note( parameters, "material_name", OGS_NAME_NOTE );
         if( simulation.flow == geode::SIMULATION_FLOW::multiphase )
         {
@@ -138,26 +137,30 @@ namespace
         }
         else
         {
-            // checker:438-443
+            // checker check_source_terms
             add_note( parameters, "source_well", OGS_NAME_NOTE );
+            // ogs_project_writer.cpp output_times
+            add_note( parameters, "source_times",
+                "OGS: the results are also written at each rate change" );
         }
         if( !simulation.thermal )
         {
-            // checker:800-806, only HT and THERMO_HYDRO_MECHANICS read it
+            // checker check_boundary_temperature, only HT and
+            // THERMO_HYDRO_MECHANICS read it
             geode::remove_parameter( parameters, "boundary_temperature" );
             return;
         }
-        // checker:444-450
-        add_note( parameters, "source_rate",
+        // checker check_source_terms
+        add_note( parameters, "source_rates",
             "OGS injects the fluid at the local temperature" );
-        // checker:460-463
+        // checker check_heat_sources
         add_note( parameters, "heat_source_name", OGS_NAME_NOTE );
     }
 
     void adjust_mechanics(
         const geode::SimulationDescription& simulation, Parameters& parameters )
     {
-        // checker:737-762
+        // checker check_internal_tractions
         for( const auto* name :
             { "boundary_traction", "boundary_normal_traction" } )
         {
@@ -169,7 +172,7 @@ namespace
         {
             return;
         }
-        // checker:766-795, THERMO_HYDRO_MECHANICS
+        // checker check_heat_capacity_density, THERMO_HYDRO_MECHANICS
         auto& grain_density =
             geode::find_parameter( parameters, "grain_density" );
         grain_density.mandatory = true;
@@ -258,7 +261,7 @@ namespace geode::internal
         {
             adjust_mechanics( simulation, parameters );
         }
-        // checker:415-424, restart files are not written
+        // checker check_restart, restart files are not written
         remove_parameters(
             parameters, std::array< std::string_view, 2 >{
                             "output_restart", "output_restart_frequency" } );

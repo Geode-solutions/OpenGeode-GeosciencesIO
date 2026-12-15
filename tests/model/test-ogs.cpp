@@ -28,6 +28,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -45,6 +46,7 @@
 #include <absl/container/flat_hash_set.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
 
 #include <geode/basic/attribute_manager.hpp>
 #include <geode/basic/constant_attribute.hpp>
@@ -1230,7 +1232,7 @@ void test_ogs_checker_refusals()
     {
         auto problem = two_phase_problem();
         geode::PhysicalProblemBuilder{ problem }.add_source_term(
-            { "well", "water", 1. } );
+            { "well", "water", {}, { 1. } } );
         check_refused( problem, model, "source terms" );
     }
     {
@@ -1317,7 +1319,7 @@ void test_ogs_invalid_names()
     check_refused( problem, model, "a b" );
     material.name = "rock";
     builder.set_material( problem.materials().begin()->first, material );
-    builder.add_source_term( { "w/1", "water", 1. } );
+    builder.add_source_term( { "w/1", "water", {}, { 1. } } );
     check_refused( problem, model, "w/1" );
 }
 
@@ -1766,7 +1768,7 @@ void test_ogs_wells_rates()
     }
     auto problem = single_phase_problem( 0. );
     geode::PhysicalProblemBuilder{ problem }.add_source_term(
-        { "injector", "water", 3. } );
+        { "injector", "water", {}, { 3. } } );
     std::filesystem::remove_all( "ogs_wells" );
     geode::BRepOgsExporter exporter{ model, "ogs_wells" };
     exporter.add_well_perforations( well, "injector" );
@@ -1844,13 +1846,170 @@ std::unique_ptr< geode::PointSet3D > well_perforations(
     return well;
 }
 
+// A 3 vertex injector and a 1 vertex producer
+pugi::xml_document export_rate_schedule( std::string_view name,
+    const geode::Schedule& schedule,
+    absl::Span< const geode::SourceTerm > sources )
+{
+    const auto model = picasso_with_boundary();
+    auto problem = single_phase_problem( 0. );
+    geode::PhysicalProblemBuilder builder{ problem };
+    builder.set_schedule( schedule );
+    for( const auto& source : sources )
+    {
+        builder.add_source_term( source );
+    }
+    std::filesystem::remove_all( name );
+    geode::BRepOgsExporter exporter{ model, name };
+    const auto injector = well_perforations( model, { 0, 100, 200 } );
+    const auto producer = well_perforations( model, { 50 } );
+    exporter.add_well_perforations( *injector, "injector" );
+    exporter.add_well_perforations( *producer, "producer" );
+    exporter.add_well_perforations( *producer, "steady" );
+    const auto outside = geode::PointSet3D::create();
+    geode::PointSetBuilder3D::create( *outside )
+        ->create_point( geode::Point3D{ { 1e6, 1e6, 1e6 } } );
+    exporter.add_well_perforations( *outside, "outside" );
+    exporter.set_physical_problem( problem );
+    exporter.run();
+    return load_xml( absl::StrCat( name, "/", name, ".prj" ) );
+}
+
+std::vector< double > real_list( const pugi::xml_node& node )
+{
+    std::vector< double > values;
+    for( const auto token :
+        absl::StrSplit( node.text().get(), ' ', absl::SkipEmpty() ) )
+    {
+        values.push_back( std::stod( std::string{ token } ) );
+    }
+    return values;
+}
+
+pugi::xml_node source_rate(
+    const pugi::xml_document& project, std::string_view well_mesh )
+{
+    return parameter(
+        project, select_text( project, absl::StrCat( "//source_term[mesh='",
+                                           well_mesh, "']/parameter" ) ) );
+}
+
+void test_ogs_source_rate_schedule()
+{
+    const std::array< geode::SourceTerm, 4 > sources{
+        geode::SourceTerm{
+            "injector", "water", { 0., 3e4, 7e4, 2e5 }, { 9., 0., 3., 6. } },
+        geode::SourceTerm{ "producer", "water", { 0., 3e4 }, { -1., -2. } },
+        // No rate change, and no vertex in the model
+        geode::SourceTerm{ "steady", "water", { 0., 1e4 }, { -3., -3. } },
+        geode::SourceTerm{ "outside", "water", { 0., 2e4 }, { -1., -2. } }
+    };
+    auto project = export_rate_schedule(
+        "ogs_source_schedule", { 0., 1e5, 1e3, 1e4 }, sources );
+    const auto rate =
+        source_rate( project, "ogs_source_schedule_well_injector" );
+    check( text( rate.child( "type" ) ) == "CurveScaled",
+        "A rate schedule is a CurveScaled parameter" );
+    const auto scale = parameter( project, text( rate.child( "parameter" ) ) );
+    check( text( scale.child( "type" ) ) == "Constant"
+               && std::fabs(
+                      std::stod( text( scale.child( "value" ) ) ) - 1. / 3. )
+                      <= 1e-12,
+        "The rates are split evenly over the well vertices" );
+    const auto curve =
+        select( project, absl::StrCat( "//curves/curve[name='",
+                             text( rate.child( "curve" ) ), "']" ) );
+    check( real_list( curve.child( "values" ) )
+               == std::vector< double >{ 9., 9., 0., 0., 3., 3., 6. },
+        "The curve holds each rate until the next time" );
+    const auto coords = real_list( curve.child( "coords" ) );
+    const std::vector< double > expected{ 0., 30000.03, 30000.06, 70000.03,
+        70000.06, 200000.1, 200000.2 };
+    check( absl::c_equal( coords, expected,
+               []( double value, double reference ) {
+                   return std::fabs( value - reference ) <= 1e-9 * reference;
+               } ),
+        "Each rate starts just after its time" );
+    check( project.select_nodes( "//curves/curve" ).size() == 3,
+        "One curve per exported source" );
+    // Both wells change at 3e4 s, and the change at 2e5 s is after the end
+    check( real_list( select( project, "//output/fixed_output_times" ) )
+               == std::vector< double >{ 3e4, 5e4, 7e4, 1e5 },
+        "A time step ends at each rate change of the simulation" );
+}
+
+void test_ogs_source_single_time()
+{
+    const std::array< geode::SourceTerm, 1 > sources{ geode::SourceTerm{
+        "injector", "water", { 0. }, { 3. } } };
+    auto project = export_rate_schedule(
+        "ogs_source_single", { 0., 1e5, 1e3, 1e4 }, sources );
+    const auto rate = source_rate( project, "ogs_source_single_well_injector" );
+    check( text( rate.child( "type" ) ) == "Constant"
+               && std::stod( text( rate.child( "value" ) ) ) == 1.
+               && project.select_nodes( "//curves" ).empty(),
+        "A single rate is constant" );
+}
+
+// 1e-6 s is lost by rounding at these times
+void test_ogs_source_large_times()
+{
+    const std::array< geode::SourceTerm, 1 > sources{ geode::SourceTerm{
+        "injector", "water", { 0., 3e10, 3.1e10 }, { 9., 0., 3. } } };
+    const auto project = export_rate_schedule(
+        "ogs_source_large", { 0., 1e11, 1e6, 1e9 }, sources );
+    const auto coords = real_list( select( project, "//curves/curve/coords" ) );
+    check( coords.size() == 5 && coords[1] > 3e10 && coords[3] > 3.1e10
+               && std::adjacent_find(
+                      coords.begin(), coords.end(), std::greater_equal<>{} )
+                      == coords.end(),
+        "The rates should start after large times" );
+}
+
+void check_short_stages( std::string_view name,
+    const geode::Schedule& schedule,
+    const std::vector< double >& times )
+{
+    const std::array< geode::SourceTerm, 1 > sources{ geode::SourceTerm{
+        "injector", "water", times,
+        std::vector< double >( times.size(), 1. ) } };
+    const auto project = export_rate_schedule( name, schedule, sources );
+    const auto coords = real_list( select( project, "//curves/curve/coords" ) );
+    check( coords.size() == 2 * times.size() - 1
+               && std::adjacent_find(
+                      coords.begin(), coords.end(), std::greater_equal<>{} )
+                      == coords.end(),
+        absl::StrCat( name, ": the curve times should increase" ) );
+    for( const auto change : geode::Range{ 1, times.size() } )
+    {
+        check( coords[2 * change - 1] > times[change]
+                   && coords[2 * change] < times[change] + 1.,
+            absl::StrCat( name, ": each rate starts just after its time" ) );
+    }
+}
+
+void test_ogs_source_short_stages()
+{
+    check_short_stages(
+        "ogs_source_short_last", { 0., 1e10 + 5000., 1e6, 1e9 }, { 0., 1e10 } );
+    check_short_stages( "ogs_source_long_history", { 0., 1e5, 1e3, 1e4 },
+        { -1e10, -10., 100. } );
+    // Stages of 20 minutes after one million years
+    constexpr double START{ 3.15576e13 };
+    check_short_stages( "ogs_source_late_stages",
+        { START, START + 3600., 100., 400. },
+        { START, START + 1200., START + 2400. } );
+}
+
 void test_ogs_ht_source_terms()
 {
     const auto model = picasso_with_boundary();
     auto problem = thermal_problem();
     geode::PhysicalProblemBuilder builder{ problem };
-    builder.add_source_term( { "injector", "water", 1. } );
-    builder.add_source_term( { "producer", "water", -1. } );
+    builder.add_source_term(
+        { "injector", "water", { 0., 10. }, { -1., 2. } } );
+    builder.add_source_term(
+        { "producer", "water", { 0., 10. }, { -1., -2. } } );
     const auto report = ogs_report( problem, model );
     std::vector< std::string > subjects;
     for( const auto& issue : report.issues() )
@@ -3803,6 +3962,10 @@ int main()
         test_ogs_permeability_field();
         test_ogs_compressible_fluid();
         test_ogs_wells_rates();
+        test_ogs_source_rate_schedule();
+        test_ogs_source_single_time();
+        test_ogs_source_large_times();
+        test_ogs_source_short_stages();
         test_ogs_ht_missing_thermal();
         test_ogs_ht_source_terms();
         test_ogs_initial_pressure();
