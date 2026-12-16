@@ -19,9 +19,9 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-"""The simulation catalogue of the GEOS simulator of OpenGeode-GeosciencesIO:
-the simulations it supports, the parameters of a simulation, their solver
-options, defaults, allowed values and bounds as Python values."""
+"""The simulation catalogue of the simulators of OpenGeode-GeosciencesIO (GEOS
+and OGS): the simulations they support, the parameters of a simulation, their
+solver options, defaults, allowed values and bounds as Python values."""
 
 import geode_test_env
 
@@ -31,6 +31,7 @@ import opengeode_geosciencesio
 
 SIMULATORS = {
     "geos": opengeode_geosciencesio.BRepGeosSimulator(),
+    "ogs": opengeode_geosciencesio.BRepOgsSimulator(),
 }
 
 
@@ -63,9 +64,22 @@ def test_supported_simulations():
         "GEOS supports multiphase_poromechanics",
     )
     check(
+        "multiphase_poromechanics" not in SIMULATORS["ogs"].supported_simulations(),
+        f"OGS supported simulations: {SIMULATORS['ogs'].supported_simulations()}",
+    )
+    check(
         SIMULATORS["geos"].supported_simulations()
         == [simulation.name for simulation in geosciences.simulations()],
         "GEOS supports every simulation of the catalogue",
+    )
+
+
+def test_unsupported_simulation():
+    # The parameters are given even for a simulation the simulator does not
+    # support: supported_simulations tells which ones it runs
+    check(
+        len(parameters("ogs", "multiphase_poromechanics")) > 0,
+        "OGS multiphase_poromechanics parameters",
     )
 
 
@@ -86,13 +100,34 @@ def test_solver_options():
     )
     check(solver.default_value == "fgmres", f"solverType default {solver.default_value}")
     check(type(solver.default_value) is str, "solverType default is a str")
+    reltols = parameter("ogs", "poromechanics", "convergence/reltols")
+    check(reltols.is_list, "reltols is a list")
+    check(reltols.value_type == geosciences.ParameterValueType.number, "reltols type")
+    check(reltols.default_value == [1e-10] * 4, f"reltols default {reltols.default_value}")
+    iterations = parameter("ogs", "poromechanics", "time_stepping/number_iterations")
+    check(
+        iterations.is_list
+        and iterations.value_type == geosciences.ParameterValueType.integer,
+        "number_iterations is a list of integers",
+    )
+    check(iterations.default_value == [5, 8, 15], "number_iterations default")
+    check(
+        all(type(value) is int for value in iterations.default_value),
+        "number_iterations values are ints",
+    )
+    ogs_type = parameter("ogs", "poromechanics", "nonlinear/type")
+    check(ogs_type.default_value == "Newton", "OGS nonlinear type default")
+    check(
+        ogs_type.group == geosciences.ParameterGroup.simulator_parameters,
+        "OGS option group",
+    )
 
 
 def test_defaults():
     binary = parameter("geos", "poromechanics", "output_binary")
     check(binary.default_value is True, f"output_binary default {binary.default_value!r}")
     check(binary.value_type == geosciences.ParameterValueType.boolean, "binary type")
-    gravity = parameter("geos", "poromechanics", "gravity")
+    gravity = parameter("ogs", "poromechanics", "gravity")
     check(
         list(gravity.default_value) == [0.0, 0.0, -9.81],
         f"gravity default {gravity.default_value}",
@@ -109,7 +144,7 @@ def test_defaults():
 
 
 def test_options():
-    for name in SIMULATORS:
+    for name in ("geos", "ogs"):
         fluid = parameter(name, "poromechanics", "fluid_type")
         check(
             [option.value for option in fluid.options] == ["SinglePhaseFluid"],
@@ -120,6 +155,14 @@ def test_options():
             "fluid_reference_density" in [item.name for item in nested],
             f"{name} nested fluid_reference_density",
         )
+    check(
+        [
+            option.value
+            for option in parameter("ogs", "multiphase_flow", "fluid_type").options
+        ]
+        == ["DeadOilFluid"],
+        "OGS multiphase_flow fluid options",
+    )
     check(
         "DeadOilFluid"
         in [
@@ -170,7 +213,7 @@ def test_items():
 
 
 def test_repr():
-    for name in SIMULATORS:
+    for name in ("geos", "ogs"):
         for item in parameters(name, "poromechanics"):
             check(repr(item).startswith("ParameterDescription("), "parameter repr")
             for option in item.options:
@@ -182,6 +225,7 @@ def test_repr():
 
 if __name__ == "__main__":
     test_supported_simulations()
+    test_unsupported_simulation()
     test_solver_options()
     test_defaults()
     test_options()

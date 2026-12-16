@@ -23,10 +23,8 @@
 
 #pragma once
 
-#include <memory>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include <absl/types/span.h>
 
@@ -54,58 +52,42 @@ namespace geode::internal
         const AABBTree3D& aabb,
         const Point3D& point );
 
-    /// Simulator-neutral part of a model exporter: output directory and file
-    /// prefix, physical problem, well perforations and heat source points.
+    /// Throws a data error if the name is one of the names already added
+    /// @param[in] context Prefix of the exception message, e.g.
+    /// "[GeosSimulator] Well perforations"
+    void check_not_already_added( std::string_view name,
+        absl::Span< const std::string > names,
+        std::string_view context );
+
+    /// Simulator-neutral part of the export of a problem on a model: output
+    /// directory and file prefix. The model and the problem must outlive it.
     template < typename Model >
     class SimulationExporterImpl
     {
         OPENGEODE_DISABLE_COPY_AND_MOVE( SimulationExporterImpl );
 
-    public:
-        SimulationExporterImpl() = delete;
-        /// The directory is created. Its name is used as file prefix.
-        /// @param[in] context Prefix of the exception messages
+    protected:
+        /// The stem of the directory is used as file prefix: throws a data
+        /// error if it is empty.
+        /// @param[in] context Prefix of the exception message
         SimulationExporterImpl( std::string_view files_directory,
             const Model& model,
+            const PhysicalProblem& problem,
             std::string_view context );
-        virtual ~SimulationExporterImpl();
+        ~SimulationExporterImpl();
 
-        /// Writes a full simulation deck instead of the mesh and boundary
-        /// conditions only. The problem must outlive the export.
-        void set_physical_problem( const PhysicalProblem& problem );
-
-        void add_well_perforations(
-            const PointSet3D& perforations, std::string_view name );
-
-        /// Throws if points of this heat source name were already added
-        void add_heat_source_points(
-            const PointSet3D& points, std::string_view name );
-
-    protected:
         [[nodiscard]] const Model& model() const;
-        [[nodiscard]] const PhysicalProblem* problem() const;
+        [[nodiscard]] const PhysicalProblem& problem() const;
         [[nodiscard]] std::string_view files_directory() const;
         [[nodiscard]] std::string_view prefix() const;
-        [[nodiscard]] absl::Span< const std::unique_ptr< PointSet3D > >
-            well_perforations() const;
-        [[nodiscard]] absl::Span< const std::string > well_names() const;
-        [[nodiscard]] absl::Span< const std::unique_ptr< PointSet3D > >
-            heat_source_points() const;
-        [[nodiscard]] absl::Span< const std::string > heat_source_names() const;
 
-    private:
-        /// Throws if the simulator cannot use the name for a well
-        virtual void check_well_name( std::string_view name ) const = 0;
+        /// Creates the output directory and its missing parents
+        void create_files_directory() const;
 
     private:
         const Model& model_;
-        std::string context_;
+        const PhysicalProblem& problem_;
         std::string files_directory_;
         std::string prefix_;
-        const PhysicalProblem* problem_{ nullptr };
-        std::vector< std::unique_ptr< PointSet3D > > well_perforations_{};
-        std::vector< std::string > well_names_{};
-        std::vector< std::unique_ptr< PointSet3D > > heat_source_points_{};
-        std::vector< std::string > heat_source_names_{};
     };
 } // namespace geode::internal

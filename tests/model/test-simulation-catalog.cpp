@@ -71,7 +71,7 @@
 
 #include <geode/geosciences_io/model/common.hpp>
 #include <geode/geosciences_io/model/helpers/geos_simulator.hpp>
-#include <geode/geosciences_io/model/internal/ogs_simulator_description.hpp>
+#include <geode/geosciences_io/model/helpers/ogs_simulator.hpp>
 
 namespace
 {
@@ -745,7 +745,7 @@ namespace
     const geode::BRepSimulator& simulator_of( std::string_view key )
     {
         static const geode::BRepGeosSimulator geos;
-        static const geode::internal::OgsSimulatorDescription ogs;
+        static const geode::BRepOgsSimulator ogs;
         if( key == GEOS )
         {
             return geos;
@@ -974,12 +974,38 @@ namespace
     }
 } // namespace
 
+// parameters() does not check that the simulation is supported: it must not
+// throw for any simulation of the catalogue
+void test_parameters_of_every_simulation()
+{
+    const geode::BRepGeosSimulator geos;
+    const geode::BRepOgsSimulator ogs;
+    for( const auto& simulation : geode::simulations() )
+    {
+        for( const auto* simulator :
+            { static_cast< const geode::BRepSimulator* >( &geos ),
+                static_cast< const geode::BRepSimulator* >( &ogs ) } )
+        {
+            try
+            {
+                static_cast< void >( simulator->parameters( simulation ) );
+            }
+            catch( const geode::OpenGeodeException& exception )
+            {
+                check( false, absl::StrCat( "parameters of ", simulation.name,
+                                  " should not throw: ", exception.what() ) );
+            }
+        }
+    }
+}
+
 int main()
 {
     try
     {
         geode::OpenGeodeGeosciencesIOModelLibrary::initialize();
         test_simulators();
+        test_parameters_of_every_simulation();
         test_review_checks();
         test_geos_adjustments();
         test_ogs_adjustments();

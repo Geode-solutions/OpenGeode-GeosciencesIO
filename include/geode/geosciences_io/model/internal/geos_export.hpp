@@ -46,6 +46,7 @@
 
 #include <geode/geosciences_io/model/common.hpp>
 #include <geode/geosciences_io/model/internal/geos_deck_context.hpp>
+#include <geode/geosciences_io/model/internal/geos_simulation_checker.hpp>
 #include <geode/geosciences_io/model/internal/simulation_export.hpp>
 #include <geode/geosciences_io/model/internal/simulation_solid.hpp>
 
@@ -90,24 +91,29 @@ namespace geode::internal
     [[nodiscard]] SimulationRegions geos_simulator_regions(
         const StructuralModel& model );
 
+    /// Writes the GEOS deck of a problem simulable on a model
+    /// (GeosSimulationChecker reports no error)
     template < typename Model >
-    class GeosExporterImpl : public SimulationExporterImpl< Model >
+    class GeosExporterImpl : private SimulationExporterImpl< Model >
     {
         OPENGEODE_DISABLE_COPY_AND_MOVE( GeosExporterImpl );
 
     public:
         GeosExporterImpl() = delete;
-        GeosExporterImpl(
-            std::string_view directory, const Model& exported_model );
-        ~GeosExporterImpl() override;
+        /// The point sets are kept by reference
+        GeosExporterImpl( std::string_view directory,
+            const Model& exported_model,
+            const PhysicalProblem& problem,
+            const GeosExportData& export_data );
+        ~GeosExporterImpl();
 
+        /// Creates the directory once the export cannot be refused anymore
+        void run();
+
+    private:
         void prepare_export();
         void write_files() const;
 
-    protected:
-        void convert_model();
-        void clear_export();
-        void define_regions();
         [[nodiscard]] index_t nb_solid_regions() const;
         void initialize_surface_cells( index_t first_surface_region_id );
 
@@ -129,10 +135,12 @@ namespace geode::internal
         void transfer_displacements( const uuid& attribute_id );
         void transfer_tractions( const uuid& attribute_id );
 
-        std::string write_solid_file() const;
+        [[nodiscard]] std::string solid_file() const;
+        /// Attributes of the solid cells followed by the Surface ones
+        [[nodiscard]] AttributeManager output_cell_attributes() const;
+        void write_solid_file( const AttributeManager& cell_attributes ) const;
         void duplicate_imported_fields(
             AttributeManager& cell_attributes ) const;
-        void check_problem() const;
         void prepare_simulation();
 
         void add_isothermal_boundary_temperature( double temperature );
@@ -142,8 +150,6 @@ namespace geode::internal
         void write_boundary_table_files() const;
 
     private:
-        void check_well_name( std::string_view name ) const override;
-
         enum struct BOUNDARY_KIND
         {
             field,
@@ -196,13 +202,14 @@ namespace geode::internal
             std::string_view name );
 
     private:
+        const GeosExportData& export_data_;
+        SimulationRegions region_definitions_;
         std::optional< SimulationSolid > solid_{};
 
         std::vector< PolygonVertices > surface_cells_{};
         std::vector< index_t > surface_cells_region_{};
         absl::flat_hash_map< uuid, index_t > surface_regions_{};
 
-        std::vector< std::pair< std::string, std::string > > imported_fields_{};
         std::vector< BoundaryCondition > boundary_conditions_{};
         absl::flat_hash_map< uuid, BoundaryGrid > boundary_grids_{};
         std::vector< BoundaryTable > boundary_tables_{};
@@ -210,7 +217,6 @@ namespace geode::internal
         // Perforated cells box of each well, none if outside the model
         std::vector< std::optional< BoundingBox3D > > well_boxes_{};
 
-        SimulationRegions region_definitions_{};
         std::optional< uuid > porosity_attribute_id_{};
         std::optional< uuid > permeability_attribute_id_{};
         absl::flat_hash_map< PHYSICAL_PROPERTY_NAME, uuid >

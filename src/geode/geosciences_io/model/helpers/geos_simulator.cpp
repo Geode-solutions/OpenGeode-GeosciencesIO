@@ -29,6 +29,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <geode/basic/logger.hpp>
 #include <geode/basic/pimpl_impl.hpp>
 
 #include <geode/model/representation/core/brep.hpp>
@@ -37,16 +38,15 @@
 #include <geode/geosciences/simulation/core/fluid.hpp>
 #include <geode/geosciences/simulation/core/physical_problem.hpp>
 
-#include <geode/geosciences_io/model/helpers/brep_geos_export.hpp>
-#include <geode/geosciences_io/model/helpers/structural_model_geos_export.hpp>
 #include <geode/geosciences_io/model/internal/geos_export.hpp>
 #include <geode/geosciences_io/model/internal/geos_simulation_checker.hpp>
 #include <geode/geosciences_io/model/internal/geos_simulation_rules.hpp>
 #include <geode/geosciences_io/model/internal/geos_xml.hpp>
-#include <geode/geosciences_io/model/internal/named_point_sets.hpp>
+#include <geode/geosciences_io/model/internal/simulation_export.hpp>
+#include <geode/geosciences_io/model/internal/simulation_parameters.hpp>
 #include <geode/geosciences_io/model/internal/simulation_xml.hpp>
 
-// Every adjustment cites the line of geos_simulation_checker.cpp (the
+// Every adjustment cites the function of geos_simulation_checker.cpp (the
 // checker) it comes from
 namespace
 {
@@ -56,45 +56,39 @@ namespace
         "GEOS: letters, digits, '_' and '-' only"
     };
 
-    void add_note(
-        Parameters& parameters, std::string_view name, std::string_view note )
-    {
-        auto& parameter = geode::find_parameter( parameters, name );
-        parameter.description =
-            absl::StrCat( parameter.description, ". ", note );
-    }
-
     void adjust_multiphase(
         const geode::SimulationDescription& simulation, Parameters& parameters )
     {
-        // checker:259-269 and :282-291, only two-phase tables
+        // checker check_supported_relperm and check_supported_capillary, only
+        // two-phase tables
         for( const auto* name :
             { "relative_permeability_type", "capillary_pressure_type" } )
         {
-            add_note( parameters, name,
+            geode::internal::add_parameter_note( parameters, name,
                 "GEOS: a table law has one table, so two phases only" );
         }
-        // checker:148-157, fractions and temperatures need a pressure, then
-        // :383-435, each component needs the fraction of its phase
+        // checker check_boundary_conditions, fractions and temperatures need a
+        // pressure, then check_boundary_components, each component needs the
+        // fraction of its phase
         for( const auto* name : { "boundary_oil_fraction",
                  "boundary_gas_fraction", "boundary_water_fraction" } )
         {
-            add_note( parameters, name,
+            geode::internal::add_parameter_note( parameters, name,
                 "GEOS: needs a boundary pressure, and with a boundary "
                 "pressure every fluid component needs the boundary fraction "
                 "of its phase" );
         }
-        add_note( parameters, "boundary_temperature",
+        geode::internal::add_parameter_note( parameters, "boundary_temperature",
             "GEOS multiphase: needs a boundary pressure" );
         if( simulation.thermal )
         {
-            // checker:315-325
+            // checker check_thermal
             geode::remove_option(
                 geode::find_parameter( parameters, "fluid_type" ),
                 geode::DeadOilFluid::type_name_static() );
             return;
         }
-        // checker:327-333
+        // checker check_thermal
         auto& temperature =
             geode::find_parameter( parameters, "initial_temperature" );
         temperature.mandatory = true;
@@ -103,28 +97,20 @@ namespace
             "the same temperature in every initial condition";
     }
 
-    void remove_parameters(
-        Parameters& parameters, absl::Span< const std::string_view > names )
-    {
-        for( const auto name : names )
-        {
-            geode::remove_parameter( parameters, name );
-        }
-    }
-
     void adjust_thermal( Parameters& parameters )
     {
-        // checker:159-164 (multiphase) and :172-178 (single phase)
-        add_note( parameters, "boundary_temperature",
+        // checker check_boundary_conditions (multiphase) and
+        // check_single_phase_boundary_conditions
+        geode::internal::add_parameter_note( parameters, "boundary_temperature",
             "GEOS thermal simulations: a boundary pressure needs a boundary "
             "temperature" );
-        // checker:336-344
-        remove_parameters(
+        // checker check_heat_sources
+        geode::internal::remove_parameters(
             parameters, std::array< std::string_view, 4 >{ "heat_source_name",
                             "heat_source_block", "heat_source_times",
                             "heat_source_powers" } );
-        // checker:366-371
-        remove_parameters(
+        // checker check_source_terms
+        geode::internal::remove_parameters(
             parameters, std::array< std::string_view, 3 >{ "source_well",
                             "source_component", "source_rate" } );
     }
@@ -132,8 +118,9 @@ namespace
     void adjust_flow(
         const geode::SimulationDescription& simulation, Parameters& parameters )
     {
-        // checker:237-241
-        add_note( parameters, "material_name", GEOS_NAME_RULE );
+        // checker check_supported_materials
+        geode::internal::add_parameter_note(
+            parameters, "material_name", GEOS_NAME_RULE );
         if( simulation.flow == geode::SIMULATION_FLOW::multiphase )
         {
             adjust_multiphase( simulation, parameters );
@@ -143,9 +130,11 @@ namespace
             adjust_thermal( parameters );
             return;
         }
-        // checker:358-364
-        add_note( parameters, "source_well", GEOS_NAME_RULE );
-        add_note( parameters, "source_component", GEOS_NAME_RULE );
+        // checker check_source_terms
+        geode::internal::add_parameter_note(
+            parameters, "source_well", GEOS_NAME_RULE );
+        geode::internal::add_parameter_note(
+            parameters, "source_component", GEOS_NAME_RULE );
     }
 
     void add_solver_options(
@@ -163,24 +152,6 @@ namespace
     }
 } // namespace
 
-namespace
-{
-    template < typename Model >
-    struct GeosExporterOf;
-
-    template <>
-    struct GeosExporterOf< geode::BRep >
-    {
-        using type = geode::BRepGeosExporter;
-    };
-
-    template <>
-    struct GeosExporterOf< geode::StructuralModel >
-    {
-        using type = geode::StructuralModelGeosExporter;
-    };
-} // namespace
-
 namespace geode
 {
     template < typename Model >
@@ -190,62 +161,48 @@ namespace geode
         void add_well_perforations(
             const PointSet3D& well_perforations, std::string_view name )
         {
-            // Same rule as the exporter: write_inputs cannot refuse the name
             OpenGeodeGeosciencesIOModelException::check_exception(
-                name.empty() || internal::is_valid_geos_list_item( name ),
-                nullptr, OpenGeodeException::TYPE::data,
+                !name.empty(), nullptr, OpenGeodeException::TYPE::data,
+                "[GeosSimulator] Well perforations name must not be empty." );
+            OpenGeodeGeosciencesIOModelException::check_exception(
+                internal::is_valid_geos_list_item( name ), nullptr,
+                OpenGeodeException::TYPE::data,
                 "[GeosSimulator] Well perforations name \"", name,
                 "\" must contain no whitespace, comma nor brace." );
-            wells_.add(
-                well_perforations, name, "[GeosSimulator] Well perforations" );
+            internal::check_not_already_added( name, export_data_.well_names,
+                "[GeosSimulator] Well perforations" );
+            export_data_.well_names.emplace_back( to_string( name ) );
+            export_data_.well_perforations.push_back( &well_perforations );
         }
 
         [[nodiscard]] SimulationReport check(
             const Model& model, const PhysicalProblem& problem ) const
         {
-            // Same data as the check of the exporter, which has no heat source
-            // points: write_inputs gives it none
-            return internal::GeosSimulationChecker{
-                problem, model,
-                internal::GeosExportData{
-                    internal::geos_simulator_regions( model ), well_names(),
-                    {} }
-            }.check();
+            return internal::GeosSimulationChecker{ problem, model,
+                export_data_, internal::geos_simulator_regions( model ) }
+                .check();
         }
 
         void write_inputs( const Model& model,
             const PhysicalProblem& problem,
             std::string_view directory ) const
         {
-            // Checked before the exporter creates the directory
             const auto report = check( model, problem );
             OpenGeodeGeosciencesIOModelException::check_exception(
                 report.is_simulable(), nullptr, OpenGeodeException::TYPE::data,
                 "[GeosSimulator] Cannot write the GEOS simulation deck.\n",
                 report.string() );
-            typename GeosExporterOf< Model >::type exporter{ model, directory };
-            for( const auto& [name, points] : wells_.items() )
+            for( const auto& issue : report.issues() )
             {
-                exporter.add_well_perforations( *points, name );
+                Logger::warning( "[GeosSimulator] ", issue.string() );
             }
-            exporter.set_physical_problem( problem );
-            exporter.run();
+            internal::GeosExporterImpl< Model >{ directory, model, problem,
+                export_data_ }
+                .run();
         }
 
     private:
-        [[nodiscard]] std::vector< std::string > well_names() const
-        {
-            std::vector< std::string > names;
-            names.reserve( wells_.items().size() );
-            for( const auto& item : wells_.items() )
-            {
-                names.push_back( item.first );
-            }
-            return names;
-        }
-
-    private:
-        internal::NamedPointSets wells_;
+        internal::GeosExportData export_data_;
     };
 
     template < typename Model >

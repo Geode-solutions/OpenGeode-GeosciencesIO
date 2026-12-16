@@ -19,9 +19,9 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-"""The GEOS simulators of OpenGeode-GeosciencesIO: their Geosciences
-base class, the catalogue, the check and write_inputs, the well perforations
-they keep alive, the refused names and problems (no directory created) and the
+"""The GEOS and OGS simulators of OpenGeode-GeosciencesIO: their Geosciences
+base class, the catalogue, the check and write_inputs, the point sets they
+keep alive, the refused names and problems (no directory created) and the
 release of the GIL."""
 
 import gc
@@ -44,6 +44,12 @@ SIMULATORS = {
         "StructuralModel",
         "GEOS",
         ["geosx -i <prefix>_simulation.xml", "vtkOutput.pvd"],
+    ),
+    "BRepOgsSimulator": ("BRep", "OGS", ["ogs -o . <prefix>.prj", "<prefix>.pvd"]),
+    "StructuralModelOgsSimulator": (
+        "StructuralModel",
+        "OGS",
+        ["ogs -o . <prefix>.prj", "<prefix>.pvd"],
     ),
 }
 
@@ -123,6 +129,45 @@ def single_phase_problem():
     return problem
 
 
+def thermal_problem():
+    """Thermal single-phase problem (OGS HT) with the point HeatSource probe"""
+    problem = geosciences.PhysicalProblem()
+    builder = geosciences.PhysicalProblemBuilder(problem)
+    fluid_thermal = geosciences.FluidThermalProperties()
+    fluid_thermal.specific_heat_capacity = 4182.0
+    fluid_thermal.thermal_expansion = 0.0
+    fluid_thermal.viscosity_temperature_coefficient = 0.0
+    fluid = geosciences.SinglePhaseFluid(
+        [geosciences.Phase.water],
+        [geosciences.FluidComponent("water", 0.018)],
+        reference_density=1000.0,
+        reference_viscosity=1e-3,
+        compressibility=0.0,
+        viscosibility=0.0,
+        reference_pressure=1e5,
+        thermal=fluid_thermal,
+    )
+    flow = geosciences.SinglePhaseFlow()
+    flow.set_fluid(fluid)
+    builder.set_flow(flow)
+    material = rock()
+    rock_thermal = geosciences.RockThermalProperties()
+    rock_thermal.volumetric_heat_capacity = 2e6
+    rock_thermal.thermal_conductivity = [2.0, 2.0, 3.0]
+    material.thermal = rock_thermal
+    builder.add_material(material)
+    builder.add_initial_condition(
+        geosciences.UniformInitialCondition([], 1e7, temperature=300.0)
+    )
+    builder.set_thermal(geosciences.ThermalParameters(300.0))
+    builder.set_schedule(geosciences.Schedule(0.0, 1e5, 1e3, 1e4))
+    output = geosciences.OutputSettings()
+    output.frequency = 5e4
+    builder.set_output(output)
+    builder.add_heat_source(geosciences.HeatSource("probe", None, [], [150.0]))
+    return problem
+
+
 def with_well(problem, well):
     geosciences.PhysicalProblemBuilder(problem).add_source_term(
         geosciences.SourceTerm(well, "water", 1.0)
@@ -163,6 +208,10 @@ def test_classes():
 def test_base_class():
     simulator = geosciences_io.BRepGeosSimulator()
     check(isinstance(simulator, geosciences.BRepSimulator), "GEOS BRepSimulator")
+    check(
+        isinstance(geosciences_io.StructuralModelOgsSimulator(), geosciences.StructuralModelSimulator),
+        "OGS StructuralModelSimulator",
+    )
 
 
 def test_point_sets_per_simulator():
@@ -178,6 +227,8 @@ def test_point_sets_per_simulator():
         cls = getattr(geosciences_io, name)
         check(hasattr(cls, "add_well_perforations"), f"{name}.add_well_perforations")
         check(hasattr(cls, "write_inputs"), f"{name}.write_inputs")
+        if "Ogs" in name:
+            check(hasattr(cls(), "add_heat_source_points"), f"{name}.add_heat_source_points")
 
 
 def test_signatures():
@@ -187,6 +238,8 @@ def test_signatures():
             "add_well_perforations": "(self, well_perforations, name)",
             "write_inputs": "(self, model, problem, directory)",
         }
+        if "Ogs" in name:
+            methods["add_heat_source_points"] = "(self, points, name)"
         for method, arguments in methods.items():
             doc = vars(cls)[method].__doc__
             first = doc.splitlines()[0]
@@ -229,15 +282,45 @@ def test_geos_workflow(directory):
         check("<SinglePhaseFVM" in file.read(), "The deck should describe the problem")
 
 
+def test_ogs_workflow(directory):
+    simulator = geosciences_io.BRepOgsSimulator()
+    supported = simulator.supported_simulations()
+    check("single_phase_flow" in supported, f"OGS supported simulations: {supported}")
+    check(
+        "multiphase_poromechanics" not in supported,
+        "OGS has no process for multiphase_poromechanics",
+    )
+    # Never raises, even for a simulation the simulator does not support
+    simulator.parameters(geosciences.simulation_description("multiphase_poromechanics"))
+    parameters = simulator.parameters(geosciences.simulation_description("single_phase_flow"))
+    check(
+        "nonlinear/type" in [item.name for item in parameters],
+        "OGS parameters end with its solver options",
+    )
+    model = load_picasso()
+    problem = single_phase_problem()
+    report = simulator.check(model, problem)
+    check(report.is_simulable(), f"Picasso should be simulable by OGS:\n{report.string()}")
+    check(report.simulator() == "OGS", "OGS report")
+    simulator.write_inputs(model, problem, os.path.join(directory, "ogs_out", "case"))
+    project = os.path.join(directory, "ogs_out", "case", "case.prj")
+    check(os.path.isfile(project), "The OGS project should be written")
+    with open(project) as file:
+        check("LIQUID_FLOW" in file.read(), "The project should describe the problem")
+
+
 def test_keeps_points(directory):
     model = load_picasso()
     geos = geosciences_io.BRepGeosSimulator()
+    ogs = geosciences_io.BRepOgsSimulator()
     references = []
 
     def add_points():
         well = model_points(model, [50])
-        references.append(weakref.ref(well))
+        heat = model_points(model, [0, 100, 200])
+        references.extend([weakref.ref(well), weakref.ref(heat)])
         geos.add_well_perforations(well_perforations=well, name="W1")
+        ogs.add_heat_source_points(points=heat, name="probe")
 
     add_points()
     gc.collect()
@@ -253,7 +336,15 @@ def test_keeps_points(directory):
         os.path.isfile(os.path.join(directory, "kept_geos", "kept_geos_well0.vtp")),
         "The kept well perforations are written",
     )
-    del geos
+    ogs_problem = thermal_problem()
+    report = ogs.check(model, ogs_problem)
+    check(report.is_simulable(), f"The kept heat points are used:\n{report.string()}")
+    ogs.write_inputs(model, ogs_problem, os.path.join(directory, "kept_ogs"))
+    check(
+        os.path.isfile(os.path.join(directory, "kept_ogs", "kept_ogs_heat_probe.vtu")),
+        "The kept heat source points are written",
+    )
+    del geos, ogs
     gc.collect()
     check(
         all(reference() is None for reference in references),
@@ -263,11 +354,11 @@ def test_keeps_points(directory):
 
 def test_structural_model(directory):
     brep = load_picasso()
-    simulator = geosciences_io.StructuralModelGeosSimulator()
-    report = simulator.check(
-        geosciences.StructuralModel(brep), single_phase_problem()
-    )
-    check(report.is_simulable(), f"Picasso is simulable:\n{report.string()}")
+    for name in ["StructuralModelGeosSimulator", "StructuralModelOgsSimulator"]:
+        simulator = getattr(geosciences_io, name)()
+        model = geosciences.StructuralModel(brep)
+        report = simulator.check(model, single_phase_problem())
+        check(report.is_simulable(), f"{name}: Picasso is simulable:\n{report.string()}")
     # A material on a Block of a StratigraphicUnit: GEOS exports the unit
     model = geosciences.StructuralModel(brep)
     builder = geosciences.StructuralModelBuilder(model)
@@ -279,6 +370,7 @@ def test_structural_model(directory):
     material.name = "unit"
     material.regions = [block.id()]
     geosciences.PhysicalProblemBuilder(problem).add_material(material)
+    simulator = geosciences_io.StructuralModelGeosSimulator()
     report = simulator.check(model, problem)
     check(
         not report.is_simulable() and "instead of its Blocks" in report.string(),
@@ -295,15 +387,18 @@ def test_invalid_point_set_names():
     opengeode.PointSetBuilder3D.create(points).create_point(opengeode.Point3D([1.0, 1.0, 1.0]))
     for name in SIMULATORS:
         simulator = getattr(geosciences_io, name)()
-        add = simulator.add_well_perforations
-        add(points, "W_1-a")
-        for bad in ["", "W 1", "W,1", "W{1}", "W_1-a"]:
-            error = expect_data_error(add, points, bad)
-            check(
-                "[GeosSimulator]" in error.message,
-                f"{name}.{add.__name__}({bad!r}): {error.message}",
-            )
-        add(points, "W2")
+        context = "[GeosSimulator]" if "Geos" in name else "[OgsSimulator]"
+        refused = ["", "W 1", "W,1", "W{1}"]
+        adds = [simulator.add_well_perforations]
+        if "Ogs" in name:
+            refused += ["W.1", "W/1"]
+            adds.append(simulator.add_heat_source_points)
+        for add in adds:
+            add(points, "W_1-a")
+            for bad in refused + ["W_1-a"]:
+                error = expect_data_error(add, points, bad)
+                check(context in error.message, f"{name}.{add.__name__}({bad!r}): {error.message}")
+            add(points, "W2")
 
 
 def test_refused(directory):
@@ -311,6 +406,7 @@ def test_refused(directory):
     problem = with_well(single_phase_problem(), "W1")
     for name, message in [
         ("BRepGeosSimulator", "[GeosSimulator] Cannot write the GEOS simulation deck."),
+        ("BRepOgsSimulator", "[OgsSimulator] Cannot write the OGS project."),
     ]:
         simulator = getattr(geosciences_io, name)()
         report = simulator.check(model, problem)
@@ -327,7 +423,7 @@ def test_refused(directory):
 def test_gil_release(directory):
     model = load_picasso()
     problem = single_phase_problem()
-    for name in ["BRepGeosSimulator"]:
+    for name in ["BRepGeosSimulator", "BRepOgsSimulator"]:
         simulator = getattr(geosciences_io, name)()
         report = geode_test_env.assert_gil_released(
             lambda: simulator.check(model, problem), deadline=60.0, name=name + ".check"
@@ -400,6 +496,7 @@ if __name__ == "__main__":
     test_invalid_point_set_names()
     with tempfile.TemporaryDirectory() as directory:
         test_geos_workflow(directory)
+        test_ogs_workflow(directory)
         test_keeps_points(directory)
         test_structural_model(directory)
         test_refused(directory)

@@ -28,6 +28,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -99,9 +100,7 @@
 #include <geode/geosciences/simulation/helpers/simulation_checker.hpp>
 
 #include <geode/geosciences_io/model/common.hpp>
-#include <geode/geosciences_io/model/helpers/brep_ogs_export.hpp>
-#include <geode/geosciences_io/model/helpers/structural_model_ogs_export.hpp>
-#include <geode/geosciences_io/model/internal/ogs_simulation_checker.hpp>
+#include <geode/geosciences_io/model/helpers/ogs_simulator.hpp>
 #include <geode/geosciences_io/model/internal/ogs_simulation_rules.hpp>
 #include <geode/geosciences_io/model/internal/ogs_vtu.hpp>
 #include <geode/geosciences_io/model/internal/simulation_regions.hpp>
@@ -858,7 +857,7 @@ geode::PhysicalProblem two_phase_problem()
 geode::SimulationReport ogs_report(
     const geode::PhysicalProblem& problem, const geode::BRep& model )
 {
-    return geode::internal::OgsSimulationChecker{ problem, model }.check();
+    return geode::BRepOgsSimulator{}.check( model, problem );
 }
 
 void check_refused( const geode::PhysicalProblem& problem,
@@ -1057,9 +1056,8 @@ void test_ogs_mechanics_checks()
     {
         auto problem = two_phase_problem();
         add_mechanics( problem );
-        check_refused( problem, model,
-            "OGS has no multiphase poromechanics process in the OGS "
-            "exporter" );
+        check_refused(
+            problem, model, "OGS has no multiphase poromechanics process" );
     }
     for( const auto property :
         { geode::PHYSICAL_PROPERTY_NAME::boundary_normal_traction,
@@ -1116,15 +1114,17 @@ void test_ogs_ignored_heat_source_points()
     builder.add_heat_source(
         { "canister", ( *model.blocks().begin() ).id(), {}, { 1000. } } );
     builder.add_heat_source( { "probe", std::nullopt, {}, { 150. } } );
-    const auto report = geode::internal::OgsSimulationChecker{
-        problem, model,
-        geode::internal::OgsExportData{ {}, { "probe", "canister", "other" } }
-    }.check();
+    const geode::OpenGeodePointSet3D points;
+    geode::BRepOgsSimulator simulator;
+    simulator.add_heat_source_points( points, "probe" );
+    simulator.add_heat_source_points( points, "canister" );
+    simulator.add_heat_source_points( points, "other" );
+    const auto report = simulator.check( model, problem );
     check( report.is_simulable(),
         absl::StrCat(
             "Ignored heat source points are not errors:\n", report.string() ) );
     check( has_warning( report, "Heat source \"canister\"",
-               "the points given to the exporter under its name are ignored" ),
+               "the points given to the simulator under its name are ignored" ),
         absl::StrCat( "Points given to a Block heat source are ignored:\n",
             report.string() ) );
     check( has_warning( report, "Heat source points \"other\"",
@@ -1135,10 +1135,7 @@ void test_ogs_ignored_heat_source_points()
                && !has_warning( report, "Heat source points \"probe\"", "" ),
         absl::StrCat(
             "No warning on a point heat source:\n", report.string() ) );
-    const auto without_sources = geode::internal::OgsSimulationChecker{
-        thermal_problem(), model,
-        geode::internal::OgsExportData{ {}, { "probe" } }
-    }.check();
+    const auto without_sources = simulator.check( model, thermal_problem() );
     check( has_warning( without_sources, "Heat source points \"probe\"",
                "no heat source of the problem has this name" ),
         absl::StrCat( "Points given to a problem without heat source:\n",
@@ -1155,36 +1152,23 @@ void test_ogs_heat_source_checks()
     builder.add_heat_source(
         { "canister", ( *model.blocks().begin() ).id(), {}, { 1000. } } );
     builder.add_heat_source( { "probe", std::nullopt, {}, { 150. } } );
-    check_simulable( problem, model, "HT with heat sources" );
-    const auto missing = geode::internal::OgsSimulationChecker{
-        problem, model, geode::internal::OgsExportData{ {}, { "other" } }
-    }.check();
+    const geode::OpenGeodePointSet3D points;
+    geode::BRepOgsSimulator simulator;
+    simulator.add_heat_source_points( points, "other" );
+    const auto missing = simulator.check( model, problem );
     check( !missing.is_simulable()
                && absl::StrContains( missing.string(),
-                   "the heat source has no points given to the exporter" ),
+                   "the heat source has no points given to the simulator" ),
         absl::StrCat(
             "A point heat source needs its points:\n", missing.string() ) );
-    const auto given = geode::internal::OgsSimulationChecker{
-        problem, model, geode::internal::OgsExportData{ {}, { "probe" } }
-    }.check();
+    simulator.add_heat_source_points( points, "probe" );
+    const auto given = simulator.check( model, problem );
     check( given.is_simulable(),
         absl::StrCat( "Given heat source points:\n", given.string() ) );
     auto invalid = thermal_problem();
     geode::PhysicalProblemBuilder{ invalid }.add_heat_source(
         { "bad name", std::nullopt, {}, { 150. } } );
     check_refused( invalid, model, "Heat source \"bad name\"" );
-}
-
-void test_ogs_registered_checker()
-{
-    auto model = load_picasso();
-    add_constant_boundary( model, east_surfaces( model ),
-        geode::PHYSICAL_PROPERTY_NAME::boundary_pressure, 1e7 );
-    const auto report = ogs_report( single_phase_problem( 4.5e-10 ), model );
-    check( report.is_simulable(),
-        absl::StrCat(
-            "Picasso single-phase should be simulable:\n", report.string() ) );
-    check( report.simulator() == "OGS", "Report simulator should be OGS" );
 }
 
 void test_ogs_checker_refusals()
@@ -1202,9 +1186,8 @@ void test_ogs_checker_refusals()
         auto problem = two_phase_problem();
         geode::PhysicalProblemBuilder{ problem }.set_thermal(
             geode::ThermalParameters{ 300. } );
-        check_refused( problem, model,
-            "OGS thermal two-phase flow is not supported by the OGS "
-            "exporter" );
+        check_refused(
+            problem, model, "OGS thermal two-phase flow is not supported" );
         check( !absl::StrContains( ogs_report( problem, model ).string(),
                    "needs a MultiphaseFlow of water and oil" ),
             "A thermal water-oil flow is not an unsupported fluid" );
@@ -1406,33 +1389,27 @@ std::vector< std::string > boundary_files(
     return files;
 }
 
-void test_ogs_mesh_only()
+void test_ogs_bulk_mesh()
 {
     auto model = load_picasso();
     add_constant_boundary( model, east_surfaces( model ),
         geode::PHYSICAL_PROPERTY_NAME::boundary_pressure, 1e7 );
-    std::filesystem::remove_all( "ogs_mesh_only" );
-    geode::BRepOgsExporter exporter{ model, "ogs_mesh_only" };
-    exporter.run();
-    const std::string bulk{ "ogs_mesh_only/ogs_mesh_only.vtu" };
+    std::filesystem::remove_all( "ogs_bulk_mesh" );
+    geode::BRepOgsSimulator{}.write_inputs(
+        model, single_phase_problem( 0. ), "ogs_bulk_mesh" );
+    const std::string bulk{ "ogs_bulk_mesh/ogs_bulk_mesh.vtu" };
     check( absl::StrContains(
                vtu_array_tag( bulk, "MaterialIDs" ), "type=\"Int32\"" ),
         "MaterialIDs must be Int32" );
     const auto material_ids =
         read_vtu_values< std::int32_t >( bulk, "MaterialIDs" );
-    std::vector< std::int32_t > expected;
-    std::int32_t region{ 0 };
-    for( const auto& block : model.blocks() )
-    {
-        expected.insert(
-            expected.end(), block.mesh().nb_polyhedra(), region++ );
-    }
-    check( material_ids == expected,
-        "Without problem, MaterialIDs are the Block regions" );
-    check( boundary_files( "ogs_mesh_only", "boundary_pressure" ).size() == 1,
+    check( absl::c_all_of( material_ids,
+               []( std::int32_t material_id ) {
+                   return material_id == 0;
+               } ),
+        "One material gives one MaterialID" );
+    check( boundary_files( "ogs_bulk_mesh", "boundary_pressure" ).size() == 1,
         "One boundary mesh per uniform boundary_pressure group" );
-    check( !std::filesystem::exists( "ogs_mesh_only/ogs_mesh_only.prj" ),
-        "No project file without problem" );
 }
 
 void test_ogs_boundary_meshes()
@@ -1474,8 +1451,8 @@ void test_ogs_boundary_meshes()
         }
     }
     std::filesystem::remove_all( "ogs_boundaries" );
-    geode::BRepOgsExporter exporter{ model, "ogs_boundaries" };
-    exporter.run();
+    geode::BRepOgsSimulator{}.write_inputs(
+        model, single_phase_problem( 0. ), "ogs_boundaries" );
     auto [solid, mappings] = geode::convert_brep_into_solid( model );
     const auto files = boundary_files( "ogs_boundaries", "boundary_pressure" );
     check( files.size() == 2, "One uniform and one variable boundary mesh" );
@@ -1548,9 +1525,9 @@ void test_ogs_well_mesh()
         expected.push_back( vertex );
     }
     std::filesystem::remove_all( "ogs_well" );
-    geode::BRepOgsExporter exporter{ model, "ogs_well" };
-    exporter.add_well_perforations( well, "producer" );
-    exporter.run();
+    geode::BRepOgsSimulator simulator;
+    simulator.add_well_perforations( well, "producer" );
+    simulator.write_inputs( model, single_phase_problem( 0. ), "ogs_well" );
     const auto mesh = load_xml( "ogs_well/ogs_well_well_producer.vtu" );
     check( ascii_values< std::uint64_t >(
                data_array( mesh, "PointData", "bulk_node_ids" ) )
@@ -1575,8 +1552,8 @@ void test_ogs_regular_grid()
         builder.set_unique_vertex( { block.component_id(), vertex }, vertex );
     }
     std::filesystem::remove_all( "ogs_grid" );
-    geode::BRepOgsExporter exporter{ model, "ogs_grid" };
-    exporter.run();
+    geode::BRepOgsSimulator{}.write_inputs(
+        model, single_phase_problem( 0. ), "ogs_grid" );
     const auto types =
         read_vtu_values< std::uint8_t >( "ogs_grid/ogs_grid.vtu", "types" );
     check( types == std::vector< std::uint8_t >( 8, 12 ),
@@ -1586,10 +1563,11 @@ void test_ogs_regular_grid()
 void test_ogs_output_directories()
 {
     const auto model = load_picasso();
+    const auto problem = single_phase_problem( 0. );
     bool has_thrown{ false };
     try
     {
-        geode::BRepOgsExporter exporter{ model, "" };
+        geode::BRepOgsSimulator{}.write_inputs( model, problem, "" );
     }
     catch( const geode::OpenGeodeException& )
     {
@@ -1597,8 +1575,8 @@ void test_ogs_output_directories()
     }
     check( has_thrown, "An empty directory must throw" );
     std::filesystem::remove_all( "ogs_nested" );
-    geode::BRepOgsExporter nested{ model, "ogs_nested/./directory/" };
-    nested.run();
+    geode::BRepOgsSimulator{}.write_inputs(
+        model, problem, "ogs_nested/./directory/" );
     check( std::filesystem::exists( "ogs_nested/directory/directory.vtu" ),
         "Nested directories must be created" );
 }
@@ -1637,9 +1615,7 @@ pugi::xml_document export_project( const geode::BRep& model,
     std::string_view name )
 {
     std::filesystem::remove_all( std::string{ name } );
-    geode::BRepOgsExporter exporter{ model, name };
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::BRepOgsSimulator{}.write_inputs( model, problem, name );
     return load_xml( absl::StrCat( name, "/", name, ".prj" ) );
 }
 
@@ -1765,10 +1741,9 @@ void test_ogs_wells_rates()
     geode::PhysicalProblemBuilder{ problem }.add_source_term(
         { "injector", "water", 3. } );
     std::filesystem::remove_all( "ogs_wells" );
-    geode::BRepOgsExporter exporter{ model, "ogs_wells" };
-    exporter.add_well_perforations( well, "injector" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::BRepOgsSimulator simulator;
+    simulator.add_well_perforations( well, "injector" );
+    simulator.write_inputs( model, problem, "ogs_wells" );
     const auto project = load_xml( "ogs_wells/ogs_wells.prj" );
     const auto source = select( project, "//source_terms/source_term" );
     check( text( source.child( "type" ) ) == "Nodal"
@@ -1848,7 +1823,12 @@ void test_ogs_ht_source_terms()
     geode::PhysicalProblemBuilder builder{ problem };
     builder.add_source_term( { "injector", "water", 1. } );
     builder.add_source_term( { "producer", "water", -1. } );
-    const auto report = ogs_report( problem, model );
+    const auto injector = well_perforations( model, { 0, 100 } );
+    const auto producer = well_perforations( model, { 200 } );
+    geode::BRepOgsSimulator simulator;
+    simulator.add_well_perforations( *injector, "injector" );
+    simulator.add_well_perforations( *producer, "producer" );
+    const auto report = simulator.check( model, problem );
     std::vector< std::string > subjects;
     for( const auto& issue : report.issues() )
     {
@@ -1863,13 +1843,7 @@ void test_ogs_ht_source_terms()
         absl::StrCat( "One local temperature warning, on the injector:\n",
             report.string() ) );
     std::filesystem::remove_all( "ogs_ht_wells" );
-    geode::BRepOgsExporter exporter{ model, "ogs_ht_wells" };
-    const auto injector = well_perforations( model, { 0, 100 } );
-    const auto producer = well_perforations( model, { 200 } );
-    exporter.add_well_perforations( *injector, "injector" );
-    exporter.add_well_perforations( *producer, "producer" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    simulator.write_inputs( model, problem, "ogs_ht_wells" );
     check( has_project_file( "ogs_ht_wells" ),
         "A thermal problem with an injecting well is exported" );
 }
@@ -2086,12 +2060,6 @@ void test_ogs_boundary_temperature()
     const auto thermal_report = ogs_report( thermal_problem(), model );
     check( !has_ignored_warning( thermal_report, "boundary_temperature" ),
         "HT reads boundary_temperature" );
-    std::filesystem::remove_all( "ogs_mesh_only_temperature" );
-    geode::BRepOgsExporter exporter{ model, "ogs_mesh_only_temperature" };
-    exporter.run();
-    check( boundary_files( "ogs_mesh_only_temperature", "boundary_temperature" )
-               .empty(),
-        "A mesh-only export gets no boundary_temperature mesh" );
 }
 
 void test_ogs_initial_temperature()
@@ -2491,9 +2459,8 @@ void test_ogs_run_twice()
     const auto model = picasso_with_boundary();
     const auto problem = single_phase_problem( 4.5e-10 );
     std::filesystem::remove_all( "ogs_twice" );
-    geode::BRepOgsExporter exporter{ model, "ogs_twice" };
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    const geode::BRepOgsSimulator simulator;
+    simulator.write_inputs( model, problem, "ogs_twice" );
     std::vector< std::string > first;
     std::vector< std::string > names;
     for( const auto& entry :
@@ -2506,11 +2473,11 @@ void test_ogs_run_twice()
     {
         first.push_back( read_file( name ) );
     }
-    exporter.run();
+    simulator.write_inputs( model, problem, "ogs_twice" );
     for( const auto index : geode::Indices{ names } )
     {
         check( read_file( names[index] ) == first[index],
-            absl::StrCat( names[index], " changed on the second run" ) );
+            absl::StrCat( names[index], " changed on the second write" ) );
     }
 }
 
@@ -2537,9 +2504,8 @@ void test_ogs_structural_model_materials()
     // MaterialIDs are the positions of the materials, the unit one is last
     const auto unit_index = problem.materials().size() - 1;
     std::filesystem::remove_all( "ogs_units" );
-    geode::StructuralModelOgsExporter exporter{ model, "ogs_units" };
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::StructuralModelOgsSimulator{}.write_inputs(
+        model, problem, "ogs_units" );
     const auto material_ids = read_vtu_values< std::int32_t >(
         "ogs_units/ogs_units.vtu", "MaterialIDs" );
     geode::index_t cell{ 0 };
@@ -2738,8 +2704,8 @@ void test_ogs_cell_orientation()
 {
     const auto model = two_hexahedra_brep( true );
     std::filesystem::remove_all( "ogs_orientation" );
-    geode::BRepOgsExporter exporter{ model, "ogs_orientation" };
-    exporter.run();
+    geode::BRepOgsSimulator{}.write_inputs(
+        model, single_phase_problem( 0. ), "ogs_orientation" );
     auto [solid, mappings] = geode::convert_brep_into_solid( model );
     const auto connectivity = read_vtu_values< std::int64_t >(
         "ogs_orientation/ogs_orientation.vtu", "connectivity" );
@@ -3487,11 +3453,10 @@ void test_ogs_heat_source_points()
     geode::PhysicalProblemBuilder{ problem }.add_heat_source(
         { "probe", std::nullopt, {}, { 150. } } );
     std::filesystem::remove_all( "ogs_heat_points" );
-    geode::BRepOgsExporter exporter{ model, "ogs_heat_points" };
     const auto points = well_perforations( model, { 0, 100, 200 } );
-    exporter.add_heat_source_points( *points, "probe" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::BRepOgsSimulator simulator;
+    simulator.add_heat_source_points( *points, "probe" );
+    simulator.write_inputs( model, problem, "ogs_heat_points" );
     const auto project = load_xml( "ogs_heat_points/ogs_heat_points.prj" );
     const auto mesh =
         load_xml( "ogs_heat_points/ogs_heat_points_heat_probe.vtu" );
@@ -3725,16 +3690,15 @@ void test_ogs_heat_source_points_missing()
                              const geode::PointSet3D* points,
                              std::string_view expected ) {
         std::filesystem::remove_all( std::string{ name } );
-        geode::BRepOgsExporter exporter{ model, name };
+        geode::BRepOgsSimulator simulator;
         if( points != nullptr )
         {
-            exporter.add_heat_source_points( *points, "probe" );
+            simulator.add_heat_source_points( *points, "probe" );
         }
-        exporter.set_physical_problem( problem );
         bool has_thrown{ false };
         try
         {
-            exporter.run();
+            simulator.write_inputs( model, problem, name );
         }
         catch( const geode::OpenGeodeException& exception )
         {
@@ -3742,11 +3706,11 @@ void test_ogs_heat_source_points_missing()
         }
         check( has_thrown,
             absl::StrCat( name, ": export refused with \"", expected, "\"" ) );
-        check( std::filesystem::is_empty( std::string{ name } ),
-            absl::StrCat( name, ": no file is written" ) );
+        check( !std::filesystem::exists( std::string{ name } ),
+            absl::StrCat( name, ": no directory is created" ) );
     };
     refused( "ogs_heat_not_given", nullptr,
-        "the heat source has no points given to the exporter" );
+        "the heat source has no points given to the simulator" );
     auto outside = geode::PointSet3D::create();
     geode::PointSetBuilder3D::create( *outside )
         ->create_point( geode::Point3D{ { -1e6, -1e6, -1e6 } } );
@@ -3767,6 +3731,229 @@ void test_ogs_thm_heat_source()
         "THERMO_HYDRO_MECHANICS writes the Block heat source" );
 }
 
+void test_ogs_simulator()
+{
+    const auto model = picasso_with_boundary();
+    const auto problem = single_phase_problem( 4.5e-10 );
+    const geode::BRepOgsSimulator simulator;
+    check( absl::c_linear_search(
+               simulator.supported_simulations(), "single_phase_flow" ),
+        "The OGS simulator should support single_phase_flow" );
+    const auto report = simulator.check( model, problem );
+    check( report.is_simulable() && report.simulator() == "OGS",
+        absl::StrCat( "Picasso single-phase should be simulable by OGS:\n",
+            report.string() ) );
+    std::filesystem::remove_all( "ogs_simulator" );
+    simulator.write_inputs( model, problem, "ogs_simulator/./case/" );
+    for( const auto* file :
+        { "ogs_simulator/case/case.prj", "ogs_simulator/case/case.vtu" } )
+    {
+        check( std::filesystem::exists( file ),
+            absl::StrCat( "Missing file ", file ) );
+    }
+    check( absl::StrContains(
+               read_file( "ogs_simulator/case/case.prj" ), "LIQUID_FLOW" ),
+        "The OGS simulator should write the problem project" );
+
+    const geode::StructuralModel structural_model{ picasso_with_boundary() };
+    const geode::StructuralModelOgsSimulator structural_simulator;
+    const auto structural_report =
+        structural_simulator.check( structural_model, problem );
+    check( structural_report.is_simulable(),
+        absl::StrCat( "A StructuralModel should be simulable by OGS:\n",
+            structural_report.string() ) );
+    std::filesystem::remove_all( "ogs_simulator_structural" );
+    structural_simulator.write_inputs(
+        structural_model, problem, "ogs_simulator_structural" );
+    check( std::filesystem::exists( "ogs_simulator_structural/"
+                                    "ogs_simulator_structural.prj" ),
+        "The StructuralModel OGS simulator should write the project" );
+}
+
+// Throws a data error with the report and creates no directory
+void check_write_refused( const geode::BRepOgsSimulator& simulator,
+    const geode::BRep& model,
+    const geode::PhysicalProblem& problem,
+    std::string_view expected )
+{
+    std::filesystem::remove_all( "ogs_simulator_refused" );
+    bool has_thrown{ false };
+    try
+    {
+        simulator.write_inputs( model, problem, "ogs_simulator_refused/case" );
+    }
+    catch( const geode::OpenGeodeException& exception )
+    {
+        has_thrown = exception.type() == geode::OpenGeodeException::TYPE::data
+                     && absl::StrContains( exception.what(),
+                         "[OgsSimulator] Cannot write the OGS project." )
+                     && absl::StrContains( exception.what(), expected );
+    }
+    check( has_thrown,
+        absl::StrCat( "write_inputs should throw a data error with the "
+                      "report: ",
+            expected ) );
+    check( !std::filesystem::exists( "ogs_simulator_refused" ),
+        absl::StrCat(
+            "A refused problem should create no directory: ", expected ) );
+}
+
+void test_ogs_simulator_refused()
+{
+    const auto model = picasso_with_boundary();
+    geode::BRepOgsSimulator simulator;
+    auto heat_problem = thermal_problem();
+    geode::PhysicalProblemBuilder{ heat_problem }.add_heat_source(
+        { "probe", std::nullopt, {}, { 150. } } );
+    const auto no_points = simulator.check( model, heat_problem );
+    check( !no_points.is_simulable()
+               && absl::StrContains( no_points.string(),
+                   "the heat source has no points given to the simulator" ),
+        absl::StrCat( "A point heat source without points should be an "
+                      "error:\n",
+            no_points.string() ) );
+    check_write_refused( simulator, model, heat_problem, "probe" );
+
+    auto well_problem = single_phase_problem( 4.5e-10 );
+    geode::PhysicalProblemBuilder{ well_problem }.add_source_term(
+        { "W1", "water", 1. } );
+    const auto no_well = simulator.check( model, well_problem );
+    check( !no_well.is_simulable()
+               && absl::StrContains(
+                   no_well.string(), "Source term on well \"W1\"" ),
+        absl::StrCat( "A source term on a well not given should be an "
+                      "error:\n",
+            no_well.string() ) );
+    check_write_refused( simulator, model, well_problem, "W1" );
+
+    const auto points = well_perforations( model, { 0, 100, 200 } );
+    simulator.add_heat_source_points( *points, "probe" );
+    const auto perforations = well_perforations( model, { 50 } );
+    simulator.add_well_perforations( *perforations, "W1" );
+    check( simulator.check( model, well_problem ).is_simulable(),
+        "A source term on a given well should be simulable" );
+    const auto heat_report = simulator.check( model, heat_problem );
+    check( heat_report.is_simulable(),
+        absl::StrCat( "A point heat source with points should be "
+                      "simulable:\n",
+            heat_report.string() ) );
+    std::filesystem::remove_all( "ogs_simulator_heat" );
+    simulator.write_inputs( model, heat_problem, "ogs_simulator_heat/case" );
+    for( const auto* file : { "ogs_simulator_heat/case/case.prj",
+             "ogs_simulator_heat/case/case_heat_probe.vtu" } )
+    {
+        check( std::filesystem::exists( file ),
+            absl::StrCat( "Missing file ", file ) );
+    }
+}
+
+// Throws a data error on geometry the checker does not see
+bool throws_on_geometry( const geode::BRepOgsSimulator& simulator,
+    const geode::BRep& model,
+    const geode::PhysicalProblem& problem,
+    std::string_view directory )
+{
+    try
+    {
+        simulator.write_inputs( model, problem, directory );
+    }
+    catch( const geode::OpenGeodeException& exception )
+    {
+        return exception.type() == geode::OpenGeodeException::TYPE::data
+               && absl::StrContains( exception.what(),
+                   "No point of heat source probe is inside the model" );
+    }
+    return false;
+}
+
+// The check does not mesh the model: write_inputs creates no
+// directory when it refuses the geometry
+void test_ogs_simulator_geometry_refused()
+{
+    const auto model = picasso_with_boundary();
+    auto problem = thermal_problem();
+    geode::PhysicalProblemBuilder{ problem }.add_heat_source(
+        { "probe", std::nullopt, {}, { 150. } } );
+    auto outside = geode::PointSet3D::create();
+    geode::PointSetBuilder3D::create( *outside )
+        ->create_point( geode::Point3D{ { -1e6, -1e6, -1e6 } } );
+    geode::BRepOgsSimulator simulator;
+    simulator.add_heat_source_points( *outside, "probe" );
+    const auto report = simulator.check( model, problem );
+    check( report.is_simulable(),
+        absl::StrCat( "Points outside the model are only seen when meshing:\n",
+            report.string() ) );
+
+    std::filesystem::remove_all( "ogs_simulator_geometry" );
+    check( throws_on_geometry(
+               simulator, model, problem, "ogs_simulator_geometry/new/case" ),
+        "Heat points outside the model should be refused" );
+    check( !std::filesystem::exists( "ogs_simulator_geometry" ),
+        "A refused write_inputs creates no directory" );
+
+    std::filesystem::create_directories( "ogs_simulator_geometry/parent" );
+    check( throws_on_geometry( simulator, model, problem,
+               "ogs_simulator_geometry/parent/case" ),
+        "Heat points outside the model should be refused in an existing "
+        "parent" );
+    check(
+        std::filesystem::exists( "ogs_simulator_geometry/parent" )
+            && !std::filesystem::exists( "ogs_simulator_geometry/parent/case" ),
+        "A refused write_inputs keeps the existing parent only" );
+
+    std::filesystem::create_directories( "ogs_simulator_geometry/existing" );
+    check( throws_on_geometry(
+               simulator, model, problem, "ogs_simulator_geometry/existing" ),
+        "Heat points outside the model should be refused in an existing "
+        "directory" );
+    check( std::filesystem::exists( "ogs_simulator_geometry/existing" ),
+        "An existing target directory is not removed" );
+}
+
+template < typename Add >
+void check_refused_name( const Add& add, std::string_view name )
+{
+    bool has_thrown{ false };
+    try
+    {
+        add( name );
+    }
+    catch( const geode::OpenGeodeException& exception )
+    {
+        has_thrown = exception.type() == geode::OpenGeodeException::TYPE::data
+                     && absl::StrContains( exception.what(), "[OgsSimulator]" );
+    }
+    check(
+        has_thrown, absl::StrCat( "Name \"", name, "\" should be refused" ) );
+}
+
+// Each refused name breaks one rule: empty, duplicate, or one character
+// outside letters, digits, '_' and '-'
+void test_ogs_simulator_names()
+{
+    const auto model = picasso_with_boundary();
+    const auto points = well_perforations( model, { 0 } );
+    geode::BRepOgsSimulator simulator;
+    const auto add_well = [&simulator, &points]( std::string_view name ) {
+        simulator.add_well_perforations( *points, name );
+    };
+    const auto add_heat = [&simulator, &points]( std::string_view name ) {
+        simulator.add_heat_source_points( *points, name );
+    };
+    for( const auto& add :
+        { std::function< void( std::string_view ) >{ add_well },
+            std::function< void( std::string_view ) >{ add_heat } } )
+    {
+        check_refused_name( add, "" );
+        add( "W_1-a" );
+        check_refused_name( add, "W_1-a" );
+        check_refused_name( add, "W 1" );
+        check_refused_name( add, "W.1" );
+        check_refused_name( add, "W/1" );
+        add( "W2" );
+    }
+}
+
 int main()
 {
     try
@@ -3784,14 +3971,17 @@ int main()
         test_ogs_rules_output_times();
         test_ogs_rules_saturation();
         test_ogs_rules_relperm();
-        test_ogs_registered_checker();
+        test_ogs_simulator();
+        test_ogs_simulator_refused();
+        test_ogs_simulator_geometry_refused();
+        test_ogs_simulator_names();
         test_ogs_checker_refusals();
         test_ogs_mechanics_checks();
         test_ogs_heat_source_checks();
         test_ogs_ignored_heat_source_points();
         test_ogs_unsupported_cells();
         test_ogs_invalid_names();
-        test_ogs_mesh_only();
+        test_ogs_bulk_mesh();
         test_ogs_boundary_meshes();
         test_ogs_well_mesh();
         test_ogs_regular_grid();

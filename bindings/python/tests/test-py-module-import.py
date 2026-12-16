@@ -61,5 +61,5 @@ if __name__ == "__main__":
         "m = opengeode_geosciencesio_py_model\n"
         "m.OpenGeodeGeosciencesIOModelLibrary.initialize()\n"
         "assert m.BRepGeosSimulator.__doc__\n"
-        "assert m.BRepOgsExporter.__doc__\n",
+        "assert m.BRepOgsSimulator.__doc__\n",
     )

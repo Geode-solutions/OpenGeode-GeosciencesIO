@@ -95,9 +95,10 @@ namespace geode
             const PointSet3D& well_perforations, std::string_view name );
 
         /*!
-         * Reports every reason why the GEOS input files of the problem on the
-         * model cannot be written, with the GEOS regions of the model and the
-         * wells added to the simulator.
+         * Reports every reason known without meshing the model why the GEOS
+         * input files of the problem on the model cannot be written, with the
+         * GEOS regions of the model and the wells added to the simulator.
+         * write_inputs may still refuse geometry issues found while meshing.
          */
         [[nodiscard]] SimulationReport check(
             const Model& model, const PhysicalProblem& problem ) const final;
@@ -108,6 +109,8 @@ namespace geode
          * the class documentation), with the wells added to the simulator.
          * Throws a data error with the report of check( model, problem ) if
          * the problem is not simulable: the directory is then not created.
+         * It may still throw a data error on geometry issues found while
+         * meshing (see check), before creating the directory.
          * Warnings of the report are logged.
          */
         void write_inputs( const Model& model,

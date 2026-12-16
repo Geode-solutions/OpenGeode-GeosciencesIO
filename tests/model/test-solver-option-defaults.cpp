@@ -40,7 +40,7 @@
 
 #include <geode/geosciences_io/model/common.hpp>
 #include <geode/geosciences_io/model/helpers/geos_simulator.hpp>
-#include <geode/geosciences_io/model/internal/ogs_simulator_description.hpp>
+#include <geode/geosciences_io/model/helpers/ogs_simulator.hpp>
 
 namespace
 {
@@ -59,7 +59,7 @@ namespace
     const geode::BRepSimulator& simulator_of( std::string_view key )
     {
         static const geode::BRepGeosSimulator geos;
-        static const geode::internal::OgsSimulatorDescription ogs;
+        static const geode::BRepOgsSimulator ogs;
         if( key == "geos" )
         {
             return geos;

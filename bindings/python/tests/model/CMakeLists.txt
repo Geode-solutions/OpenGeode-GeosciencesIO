@@ -41,13 +41,6 @@ add_geode_python_test(
 )
 
 add_geode_python_test(
-    NAME "test-py-geos-exporter"
-    SOURCE "test-py-geos-exporter.py"
-    DEPENDENCIES
-        ${PROJECT_NAME}::py_model
-)
-
-add_geode_python_test(
     NAME "test-py-well-io"
     SOURCE "test-py-well-io.py"
     DEPENDENCIES
@@ -56,13 +49,6 @@ add_geode_python_test(
 
 add_geode_python_test(
     SOURCE "test-py-ogs.py"
-    DEPENDENCIES
-        ${PROJECT_NAME}::py_model
-)
-
-add_geode_python_test(
-    NAME "test-py-ogs-exporter"
-    SOURCE "test-py-ogs-exporter.py"
     DEPENDENCIES
         ${PROJECT_NAME}::py_model
 )

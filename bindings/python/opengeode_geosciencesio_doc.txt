@@ -4,10 +4,10 @@ Importing the package registers the OpenGeode-GeosciencesIO readers and writers
 in the OpenGeode factories (it also imports opengeode_io and
 opengeode_geosciences). Apart from the two library classes
 (OpenGeodeGeosciencesIOMeshLibrary and OpenGeodeGeosciencesIOModelLibrary, whose
-static initialize registers the formats), the GEOS simulators, the GEOS and OGS
-exporters and apply_petrel_well_tops, it exposes nothing of its own: use the
-generic functions of the opengeode package (load, save, is_loadable,
-is_saveable, input_extensions, output_extensions) with the new formats.
+static initialize registers the formats), the GEOS and OGS simulators and
+apply_petrel_well_tops, it exposes nothing of its own: use the generic functions
+of the opengeode package (load, save, is_loadable, is_saveable,
+input_extensions, output_extensions) with the new formats.
 
     >>> import opengeode
     >>> import opengeode_geosciences
@@ -37,8 +37,8 @@ Formats (extensions) by type
   trajectories or Petrel well heads), csv (drillholes), json (drillholes) and
   las, and writes vtpc; geosciences.load_well returns the list of the Wells of
   a file.
-- Simulation: the GEOS simulators write the input files of a PhysicalProblem
-  (see Simulators).
+- Simulation: the GEOS and OGS simulators write the input files of a
+  PhysicalProblem (see Simulators).
 
 Use opengeode.input_extensions(cls) and opengeode.output_extensions(cls) for the
 exact list of a type.
@@ -67,32 +67,34 @@ unchanged and returns a new list of Wells, in the same order:
 Simulators
 ==========
 
-BRepGeosSimulator and StructuralModelGeosSimulator derive from the BRepSimulator
-and StructuralModelSimulator of opengeode_geosciences. They write the input
-files of a PhysicalProblem on a model for GEOS; they do not run it. Their
-lifecycle:
+BRepGeosSimulator, StructuralModelGeosSimulator, BRepOgsSimulator and
+StructuralModelOgsSimulator derive from the BRepSimulator and
+StructuralModelSimulator of opengeode_geosciences. They write the input files
+of a PhysicalProblem on a model for GEOS or OpenGeoSys 6 (OGS); they do not run
+the simulator. Their lifecycle:
 
 1. Build the simulator; supported_simulations() gives the simulations it runs
    and parameters(simulation) the ParameterDescriptions to fill for one of
    them (simulation is a SimulationDescription of opengeode_geosciences).
 2. Give it the PointSet3D of the wells used by the SourceTerms
-   (add_well_perforations(points, name)). The simulator keeps the points alive.
-   A name that is empty, already added or not accepted by the simulator raises
-   opengeode.OpenGeodeDataError.
+   (add_well_perforations(points, name)) and, for OGS only, of the HeatSources
+   without Block (add_heat_source_points(points, name)). The simulator keeps
+   the points alive. A name that is empty, already added or not accepted by the
+   simulator raises opengeode.OpenGeodeDataError.
 3. check(model, problem) returns a SimulationReport with every reason known
    without meshing the model why the problem cannot be simulated (errors) and
    what the simulator ignores or changes (warnings).
 4. write_inputs(model, problem, directory) writes the input files in the
    directory, created if needed. If check reports an error, it raises
    opengeode.OpenGeodeDataError with the report and creates no directory; a
-   geometry issue found while meshing also raises it. check and write_inputs
-   release the GIL.
+   geometry issue found while meshing also raises it, without creating the
+   directory either. check and write_inputs release the GIL.
 
-    >>> simulator = opengeode_geosciencesio.BRepGeosSimulator()
+    >>> simulator = opengeode_geosciencesio.BRepOgsSimulator()
     >>> isinstance(simulator, opengeode_geosciences.BRepSimulator)
     True
     >>> "multiphase_poromechanics" in simulator.supported_simulations()
-    True
+    False
     >>> hasattr(opengeode_geosciencesio.BRepGeosSimulator, "add_heat_source_points")
     False
     >>> problem = opengeode_geosciences.PhysicalProblem()
@@ -104,34 +106,19 @@ lifecycle:
     ...     simulator.write_inputs(opengeode.BRep(), problem, directory)
     ... except opengeode.OpenGeodeDataError as error:
     ...     print(error.message.splitlines()[0])
-    [GeosSimulator] Cannot write the GEOS simulation deck.
+    [OgsSimulator] Cannot write the OGS project.
     >>> os.path.exists(directory)
     False
 
 The files are prefixed by the stem of the directory: its last path element
 without extension, once the path is normalized ("." and ".." resolved, trailing
-separator removed). Run GEOS in the directory with
+separator removed). Run the simulator in the directory:
 
-    geosx -i <prefix>_simulation.xml
-
-which writes its results in vtkOutput.pvd.
+- GEOS: geosx -i <prefix>_simulation.xml, results in vtkOutput.pvd;
+- OGS: ogs -o . <prefix>.prj, results in <prefix>.pvd.
 
 opengeode.load_brep_time_series(brep, filename) loads the results (a .pvd file,
 once opengeode_io is imported) onto the Blocks of the BRep as time step
 attributes. A StructuralModel is exported to GEOS with one region per
 StratigraphicUnit: give its materials and initial conditions on the
 StratigraphicUnits, not on their Blocks.
-
-GEOS export
-===========
-
-BRepGeosExporter and StructuralModelGeosExporter write the GEOS input files of
-the blocks of a model in a directory (its name is the prefix of the files):
-
-    exporter = opengeode_geosciencesio.BRepGeosExporter(brep, "geos_files")
-    exporter.set_physical_problem(problem)
-    exporter.run()
-
-Without a PhysicalProblem, only the mesh, the wells (add_well_perforations)
-and the boundary conditions are written. The exporter keeps the model and the
-problem alive.

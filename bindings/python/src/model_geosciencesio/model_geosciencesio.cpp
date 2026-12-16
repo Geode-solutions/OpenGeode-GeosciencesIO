@@ -34,113 +34,14 @@
 #include <geode/geosciences/explicit/representation/core/well.hpp>
 #include <geode/geosciences/simulation/core/physical_problem.hpp>
 
-#include <geode/geosciences_io/model/helpers/brep_geos_export.hpp>
-#include <geode/geosciences_io/model/helpers/brep_ogs_export.hpp>
 #include <geode/geosciences_io/model/helpers/geos_simulator.hpp>
+#include <geode/geosciences_io/model/helpers/ogs_simulator.hpp>
 #include <geode/geosciences_io/model/helpers/petrel_well_tops.hpp>
-#include <geode/geosciences_io/model/helpers/structural_model_geos_export.hpp>
-#include <geode/geosciences_io/model/helpers/structural_model_ogs_export.hpp>
 
 #include <pybind11/pybind11.h>
 
 namespace
 {
-    // Docstrings of the parts of an exporter that depend on its simulator
-    struct SimulationExporterDocs
-    {
-        const char* class_doc;
-        const char* well_name_rule;
-        const char* heat_source_doc;
-        const char* problem_doc;
-        const char* run_doc;
-    };
-
-    template < typename Exporter, typename Model >
-    void define_simulation_exporter( pybind11::module_& module,
-        const char* name,
-        const SimulationExporterDocs& docs )
-    {
-        pybind11::class_< Exporter >( module, name, docs.class_doc )
-            .def( pybind11::init< const Model&, std::string_view >(),
-                pybind11::arg( "model" ), pybind11::arg( "files_directory" ),
-                pybind11::keep_alive< 1, 2 >(),
-                "Prepare the export of the model in the directory "
-                "files_directory, which is created if needed. The directory "
-                "name (without its parent) is the prefix of the written files "
-                "and must not be empty (OpenGeodeDataError otherwise). The "
-                "exporter keeps the model alive." )
-            .def( "add_well_perforations", &Exporter::add_well_perforations,
-                pybind11::arg( "well_perforations" ), pybind11::arg( "name" ),
-                docs.well_name_rule )
-            .def( "add_heat_source_points", &Exporter::add_heat_source_points,
-                pybind11::arg( "points" ), pybind11::arg( "name" ),
-                docs.heat_source_doc )
-            .def( "set_physical_problem", &Exporter::set_physical_problem,
-                pybind11::arg( "problem" ), pybind11::keep_alive< 1, 2 >(),
-                docs.problem_doc )
-            .def( "run", &Exporter::run,
-                pybind11::call_guard< pybind11::gil_scoped_release >(),
-                docs.run_doc );
-    }
-
-    constexpr SimulationExporterDocs GEOS_DOCS{ nullptr,
-        "Add the points of a well perforations (copied at once) under "
-        "the given name, which must be non empty, contain no space, "
-        "comma nor brace and be different from the previous ones "
-        "(OpenGeodeDataError otherwise).",
-        "Add the points (copied at once) of the point HeatSource of the "
-        "problem with this name; raises OpenGeodeDataError if points of "
-        "this name were already added. GEOS has no energy source term: "
-        "run() refuses a problem with heat sources.",
-        "Write a full simulation deck (solvers, fluid, rock, initial "
-        "conditions, events) described by the PhysicalProblem; "
-        "without it, only the mesh, wells and boundary conditions "
-        "are written. The exporter keeps the problem alive.",
-        "Write the GEOS files in the directory; raises "
-        "OpenGeodeDataError if the model or the problem cannot be "
-        "exported. The GIL is released during the export." };
-
-    constexpr SimulationExporterDocs OGS_DOCS{ nullptr,
-        "Add the points of a well perforations (copied at once) under "
-        "the given name, which must be non empty, contain only letters, "
-        "digits, '_' and '-' and be different from the previous ones "
-        "(OpenGeodeDataError otherwise). Each point gives the vertex "
-        "nearest to it of the cell containing it (points outside the "
-        "model are ignored with a warning); a source term rate on the "
-        "well is split evenly over these vertices.",
-        "Add the points (copied at once) of the point HeatSource of the "
-        "problem with this name; raises OpenGeodeDataError if points of "
-        "this name were already added. Each point gives the vertex nearest "
-        "to it of the cell containing it (points outside the model are "
-        "ignored with a warning, and run() raises OpenGeodeDataError if "
-        "none is inside); the heat source power is split evenly over these "
-        "vertices.",
-        "Write the OGS project file (process, media, parameters, initial "
-        "and boundary conditions, time loop, solvers) described by the "
-        "PhysicalProblem: LIQUID_FLOW for isothermal single-phase flow, HT "
-        "for thermal single-phase flow (heat transport), TWOPHASE_FLOW_PP "
-        "for isothermal water-oil DeadOilFluid flow, SMALL_DEFORMATION for "
-        "solid mechanics without flow, HYDRO_MECHANICS and "
-        "THERMO_HYDRO_MECHANICS for solid mechanics with isothermal and "
-        "thermal single-phase flow. The heat sources of HT and "
-        "THERMO_HYDRO_MECHANICS heat the vertices of their points (Nodal "
-        "source terms) or the cells of their Block (Volumetric source "
-        "terms). Without a problem, only the meshes are written. The "
-        "exporter keeps the problem alive.",
-        "Write the OGS files in the directory: <prefix>.vtu (bulk mesh "
-        "with MaterialIDs), one mesh per boundary condition group, one "
-        "point mesh per well and, with a problem, one mesh per heat source "
-        "and <prefix>.prj; raises "
-        "OpenGeodeDataError if the model or the problem cannot be "
-        "exported. The GIL is released during the export." };
-
-    SimulationExporterDocs with_class_doc(
-        SimulationExporterDocs docs, const char* class_doc )
-    {
-        docs.class_doc = class_doc;
-        return docs;
-    }
-
     // Docstrings of the simulators, shared by their BRep and StructuralModel
     // classes
     constexpr auto GEOS_SIMULATOR_DOC =
@@ -162,6 +63,20 @@ namespace
         "StratigraphicUnit: a material or an initial condition must be given "
         "on the StratigraphicUnit, not on its Blocks.";
 
+    constexpr auto OGS_SIMULATOR_DOC =
+        "OpenGeoSys 6 (OGS) simulator: checks PhysicalProblems on the model "
+        "and writes their OGS input files (project file, bulk mesh, boundary, "
+        "well and heat source meshes); it does not run OGS. After "
+        "write_inputs(model, problem, directory), run OGS in the directory "
+        "with\n\n"
+        "    ogs -o . <prefix>.prj\n\n"
+        "where <prefix> is the stem of the directory: its last path element "
+        "without extension, once the path is lexically normalized ('.' and "
+        "'..' resolved) and its trailing separator removed. OGS writes the "
+        "results in the same directory, in <prefix>.pvd (load them with "
+        "opengeode.load_brep_time_series). supported_simulations, parameters "
+        "and check, bound on the base class, give the OGS ones.";
+
     constexpr auto GEOS_WELL_DOC =
         "Add the perforations of the well with this name, used by the "
         "SourceTerms on this well (perforations outside the model are "
@@ -171,6 +86,29 @@ namespace
         "is empty, already added, or contains whitespace, a comma or a brace "
         "(GEOS list separators).";
 
+    constexpr auto OGS_WELL_DOC =
+        "Add the perforations of the well with this name, used by the "
+        "SourceTerms on this well: each point gives the vertex nearest to it "
+        "of the cell containing it (points outside the model are ignored "
+        "with a warning), and a source term rate on the well is split evenly "
+        "over these vertices. The simulator keeps the points "
+        "alive and reads them in write_inputs (they are not copied: changes "
+        "made to them later are seen). Raise OpenGeodeDataError if "
+        "the name is empty, already added, or contains another character "
+        "than letters, digits, '_' and '-' (it is part of an OGS file name).";
+
+    constexpr auto OGS_HEAT_DOC =
+        "Add the points of the HeatSource with this name and no Block: each "
+        "point heats the vertex of its containing cell nearest to it, the "
+        "power being shared equally among these vertices (points outside the "
+        "model are ignored with a warning, and write_inputs raises "
+        "OpenGeodeDataError if none is inside). The simulator "
+        "keeps the points alive and reads them in write_inputs (they are not "
+        "copied: changes made to them later are seen). Raise "
+        "OpenGeodeDataError if the name is empty, already added, or contains "
+        "another character than letters, digits, '_' and '-' (it is part of "
+        "an OGS file name).";
+
     constexpr auto GEOS_WRITE_DOC =
         "Write the GEOS input files of the problem on the model in the "
         "directory (created if needed), prefixed by the directory stem (see "
@@ -178,9 +116,21 @@ namespace
         "Raise OpenGeodeDataError, with the report of check(model, problem), "
         "if the problem cannot be simulated: the directory is then not "
         "created. It may still raise OpenGeodeDataError on geometry issues "
-        "found while meshing, which check does not see. The warnings of the "
-        "report are logged. "
+        "found while meshing, which check does not see: no directory is "
+        "created either. The warnings of the report are logged. "
         "The GIL is released during the call.";
+
+    constexpr auto OGS_WRITE_DOC =
+        "Write the OGS input files of the problem on the model in the "
+        "directory (created if needed), prefixed by the directory stem (see "
+        "the class documentation), with the wells and heat source points "
+        "added to the simulator. Raise OpenGeodeDataError, with the report of "
+        "check(model, problem), if the problem cannot be simulated: the "
+        "directory is then not created. It may still raise OpenGeodeDataError "
+        "on geometry issues found while meshing, which check does not see "
+        "(e.g. a point heat source whose points are all outside the model): "
+        "no directory is created either. The warnings of the "
+        "report are logged. The GIL is released during the call.";
 
     // A simulator class on its Geosciences base class (bound by
     // opengeode_geosciences): supported_simulations, parameters and check
@@ -216,6 +166,19 @@ namespace
             doc, "Build a simulator without well perforations", GEOS_WELL_DOC,
             GEOS_WRITE_DOC );
     }
+
+    template < typename Model >
+    void define_ogs_simulator( pybind11::module_& module, const char* name )
+    {
+        using Simulator = geode::OgsSimulator< Model >;
+        define_simulator< Simulator, Model >( module, name, OGS_SIMULATOR_DOC,
+            "Build a simulator without well perforations nor heat source "
+            "points",
+            OGS_WELL_DOC, OGS_WRITE_DOC )
+            .def( "add_heat_source_points", &Simulator::add_heat_source_points,
+                pybind11::arg( "points" ), pybind11::arg( "name" ),
+                pybind11::keep_alive< 1, 2 >(), OGS_HEAT_DOC );
+    }
 } // namespace
 
 PYBIND11_MODULE( opengeode_geosciencesio_py_model, module )
@@ -224,11 +187,11 @@ PYBIND11_MODULE( opengeode_geosciencesio_py_model, module )
         "OpenGeode-GeosciencesIO model formats: registers in the OpenGeode "
         "factories the readers and writers of StructuralModel (Gocad ML and "
         "LSO), the Shapefile reader of Section, the Gocad ML and FEM writers "
-        "of BRep, the Skua reader of HorizonsStack and the Well readers, "
-        "and binds apply_petrel_well_tops, the GEOS simulators of BRep and "
-        "StructuralModel (deriving from the BRepSimulator and "
-        "StructuralModelSimulator of opengeode_geosciences) and the GEOS and "
-        "OGS (OpenGeoSys) exporters of BRep and StructuralModel";
+        "of BRep, the Skua reader of HorizonsStack and the Well readers, and "
+        "binds apply_petrel_well_tops, the GEOS and OGS (OpenGeoSys) "
+        "simulators of BRep and StructuralModel (BRepGeosSimulator..., "
+        "deriving from the BRepSimulator and StructuralModelSimulator of "
+        "opengeode_geosciences)";
     geode::import_binding_dependency( module, "opengeode" );
     geode::import_binding_dependency( module, "opengeode_io" );
     geode::import_binding_dependency( module, "opengeode_geosciences" );
@@ -250,25 +213,9 @@ PYBIND11_MODULE( opengeode_geosciencesio_py_model, module )
     define_geos_simulator< geode::StructuralModel >( module,
         "StructuralModelGeosSimulator",
         std::string{ GEOS_SIMULATOR_DOC } + STRUCTURAL_MODEL_GEOS_DOC );
-    define_simulation_exporter< geode::BRepGeosExporter, geode::BRep >( module,
-        "BRepGeosExporter",
-        with_class_doc( GEOS_DOCS,
-            "Export of a BRep (its blocks) as a GEOS simulation input" ) );
-    define_simulation_exporter< geode::StructuralModelGeosExporter,
-        geode::StructuralModel >( module, "StructuralModelGeosExporter",
-        with_class_doc( GEOS_DOCS,
-            "Export of a StructuralModel (its blocks) as a GEOS simulation "
-            "input" ) );
-    define_simulation_exporter< geode::BRepOgsExporter, geode::BRep >( module,
-        "BRepOgsExporter",
-        with_class_doc( OGS_DOCS,
-            "Export of a BRep (its blocks) as an OpenGeoSys 6 simulation "
-            "input" ) );
-    define_simulation_exporter< geode::StructuralModelOgsExporter,
-        geode::StructuralModel >( module, "StructuralModelOgsExporter",
-        with_class_doc( OGS_DOCS,
-            "Export of a StructuralModel (its blocks) as an OpenGeoSys 6 "
-            "simulation input" ) );
+    define_ogs_simulator< geode::BRep >( module, "BRepOgsSimulator" );
+    define_ogs_simulator< geode::StructuralModel >(
+        module, "StructuralModelOgsSimulator" );
     module.def(
         "apply_petrel_well_tops",
         []( const pybind11::list& wells, std::string_view filename ) {

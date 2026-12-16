@@ -37,7 +37,6 @@
 #include <geode/geometry/point.hpp>
 #include <geode/geometry/position.hpp>
 
-#include <geode/mesh/core/point_set.hpp>
 #include <geode/mesh/core/solid_mesh.hpp>
 
 #include <geode/geosciences/explicit/representation/core/structural_model.hpp>
@@ -90,6 +89,16 @@ namespace
 
 namespace geode::internal
 {
+    void check_not_already_added( std::string_view name,
+        absl::Span< const std::string > names,
+        std::string_view context )
+    {
+        OpenGeodeGeosciencesIOModelException::check_exception(
+            !absl::c_linear_search( names, name ), nullptr,
+            OpenGeodeException::TYPE::data, context, " named \"", name,
+            "\" already added." );
+    }
+
     index_t containing_cell(
         const SolidMesh3D& solid, const AABBTree3D& aabb, const Point3D& point )
     {
@@ -118,54 +127,21 @@ namespace geode::internal
     SimulationExporterImpl< Model >::SimulationExporterImpl(
         std::string_view files_directory,
         const Model& model,
+        const PhysicalProblem& problem,
         std::string_view context )
         : model_( model ),
-          context_{ to_string( context ) },
+          problem_( problem ),
           files_directory_{ normalized_directory( files_directory ).string() },
           prefix_{ normalized_directory( files_directory ).stem().string() }
     {
         OpenGeodeGeosciencesIOModelException::check_exception( !prefix_.empty(),
-            nullptr, OpenGeodeException::TYPE::data, context_,
+            nullptr, OpenGeodeException::TYPE::data, context,
             " Cannot export in directory \"", files_directory,
             "\": its name is used as file prefix and must not be empty." );
-        std::filesystem::create_directories( files_directory_ );
     }
 
     template < typename Model >
     SimulationExporterImpl< Model >::~SimulationExporterImpl() = default;
-
-    template < typename Model >
-    void SimulationExporterImpl< Model >::set_physical_problem(
-        const PhysicalProblem& problem )
-    {
-        problem_ = &problem;
-    }
-
-    template < typename Model >
-    void SimulationExporterImpl< Model >::add_well_perforations(
-        const PointSet3D& perforations, std::string_view name )
-    {
-        check_well_name( name );
-        OpenGeodeGeosciencesIOModelException::check_exception(
-            absl::c_find( well_names_, name ) == well_names_.end(), nullptr,
-            OpenGeodeException::TYPE::data, context_,
-            " Well perforations named ", name, " already added." );
-        well_perforations_.push_back( perforations.clone() );
-        well_names_.emplace_back( to_string( name ) );
-    }
-
-    template < typename Model >
-    void SimulationExporterImpl< Model >::add_heat_source_points(
-        const PointSet3D& points, std::string_view name )
-    {
-        OpenGeodeGeosciencesIOModelException::check_exception(
-            absl::c_find( heat_source_names_, name )
-                == heat_source_names_.end(),
-            nullptr, OpenGeodeException::TYPE::data, context_,
-            " Heat source points named ", name, " already added." );
-        heat_source_points_.push_back( points.clone() );
-        heat_source_names_.emplace_back( to_string( name ) );
-    }
 
     template < typename Model >
     const Model& SimulationExporterImpl< Model >::model() const
@@ -174,7 +150,7 @@ namespace geode::internal
     }
 
     template < typename Model >
-    const PhysicalProblem* SimulationExporterImpl< Model >::problem() const
+    const PhysicalProblem& SimulationExporterImpl< Model >::problem() const
     {
         return problem_;
     }
@@ -192,35 +168,11 @@ namespace geode::internal
     }
 
     template < typename Model >
-    absl::Span< const std::unique_ptr< PointSet3D > >
-        SimulationExporterImpl< Model >::well_perforations() const
+    void SimulationExporterImpl< Model >::create_files_directory() const
     {
-        return well_perforations_;
+        std::filesystem::create_directories( files_directory_ );
     }
 
-    template < typename Model >
-    absl::Span< const std::string >
-        SimulationExporterImpl< Model >::well_names() const
-    {
-        return well_names_;
-    }
-
-    template < typename Model >
-    absl::Span< const std::unique_ptr< PointSet3D > >
-        SimulationExporterImpl< Model >::heat_source_points() const
-    {
-        return heat_source_points_;
-    }
-
-    template < typename Model >
-    absl::Span< const std::string >
-        SimulationExporterImpl< Model >::heat_source_names() const
-    {
-        return heat_source_names_;
-    }
-
-    template class opengeode_geosciencesio_model_api
-        SimulationExporterImpl< BRep >;
-    template class opengeode_geosciencesio_model_api
-        SimulationExporterImpl< StructuralModel >;
+    template class SimulationExporterImpl< BRep >;
+    template class SimulationExporterImpl< StructuralModel >;
 } // namespace geode::internal

@@ -23,7 +23,6 @@
 
 #pragma once
 
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -32,44 +31,42 @@
 #include <geode/geosciences_io/model/common.hpp>
 #include <geode/geosciences_io/model/internal/geos_deck_context.hpp>
 
+namespace geode
+{
+    FORWARD_DECLARATION_DIMENSION_CLASS( PointSet );
+    ALIAS_3D( PointSet );
+} // namespace geode
+
 namespace geode::internal
 {
-    /// What only the GEOS exporter knows about the export
+    /// Point sets added to the GEOS simulator
     struct GeosExportData
     {
-        /// GEOS regions of the exporter
-        SimulationRegions regions;
-        /// Names of the well perforation sets given to the exporter
         std::vector< std::string > well_names;
-        /// Names of the heat source point sets given to the exporter
-        std::vector< std::string > heat_source_names;
+        /// One per well name, not owned
+        std::vector< const PointSet3D* > well_perforations;
     };
 
     /*!
-     * Checks that a GEOS deck can be written for a problem on a model.
-     * Without GeosExportData, it does not know the wells, heat source points
-     * and regions: source term wells, ignored heat source
-     * points and the assignment of materials to GEOS regions merging several
-     * Blocks (e.g. StratigraphicUnits) are only checked with GeosExportData.
+     * Checks that a GEOS deck can be written for a problem on a model, with
+     * the GEOS regions of the model (one per StratigraphicUnit for a
+     * StructuralModel).
      */
-    class opengeode_geosciencesio_model_api GeosSimulationChecker final
-        : public SimulationChecker
+    class GeosSimulationChecker final : public SimulationChecker
     {
     public:
-        GeosSimulationChecker(
-            const PhysicalProblem& problem, const BRep& model );
         GeosSimulationChecker( const PhysicalProblem& problem,
             const BRep& model,
-            GeosExportData export_data );
+            const GeosExportData& export_data,
+            SimulationRegions regions );
 
     private:
         void check_simulator() final;
 
-        void check_rock_properties();
-
         void check_boundary_properties();
 
     private:
-        std::optional< GeosExportData > export_data_;
+        const GeosExportData& export_data_;
+        SimulationRegions regions_;
     };
 } // namespace geode::internal

@@ -21,35 +21,26 @@
  *
  */
 
-#pragma once
+#include <geode/geosciences_io/model/internal/simulation_parameters.hpp>
 
-#include <string_view>
-#include <vector>
-
-#include <absl/types/span.h>
-
-#include <geode/geosciences/simulation/helpers/simulator.hpp>
-
-#include <geode/geosciences_io/model/common.hpp>
+#include <absl/strings/str_cat.h>
 
 namespace geode::internal
 {
-    /*!
-     * Simulations the OGS project writer supports and the parameters it reads,
-     * checked against the OGS simulation checker. check() does not know the
-     * exporter wells and heat source points.
-     */
-    class opengeode_geosciencesio_model_api OgsSimulatorDescription final
-        : public BRepSimulator
+    void add_parameter_note( std::vector< ParameterDescription >& parameters,
+        std::string_view name,
+        std::string_view note )
     {
-    public:
-        [[nodiscard]] absl::Span< const std::string_view >
-            supported_simulations() const final;
+        absl::StrAppend(
+            &find_parameter( parameters, name ).description, ". ", note );
+    }
 
-        [[nodiscard]] std::vector< ParameterDescription > parameters(
-            const SimulationDescription& simulation ) const final;
-
-        [[nodiscard]] SimulationReport check(
-            const BRep& model, const PhysicalProblem& problem ) const final;
-    };
+    void remove_parameters( std::vector< ParameterDescription >& parameters,
+        absl::Span< const std::string_view > names )
+    {
+        for( const auto name : names )
+        {
+            remove_parameter( parameters, name );
+        }
+    }
 } // namespace geode::internal

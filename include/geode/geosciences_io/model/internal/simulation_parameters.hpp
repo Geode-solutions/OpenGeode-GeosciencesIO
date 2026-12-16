@@ -23,46 +23,23 @@
 
 #pragma once
 
-#include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include <absl/types/span.h>
 
+#include <geode/geosciences/simulation/helpers/simulation_catalog.hpp>
+
 #include <geode/geosciences_io/model/common.hpp>
 
-namespace geode
-{
-    FORWARD_DECLARATION_DIMENSION_CLASS( PointSet );
-    ALIAS_3D( PointSet );
-} // namespace geode
-
+// Adjustments of the catalogue parameters shared by the simulators
 namespace geode::internal
 {
-    /*!
-     * Point sets given to a simulator under a name (well perforations, heat
-     * source points), kept by reference: they must outlive this object.
-     */
-    class NamedPointSets
-    {
-    public:
-        /*!
-         * Adds the point set under this name. Throws a data error if the name
-         * is empty or already added.
-         * @param[in] context Prefix of the exception messages, e.g.
-         * "[GeosSimulator] Well perforations"
-         */
-        void add( const PointSet3D& points,
-            std::string_view name,
-            std::string_view context );
+    /// Appends the note to the description of the parameter
+    void add_parameter_note( std::vector< ParameterDescription >& parameters,
+        std::string_view name,
+        std::string_view note );
 
-        /// Names and point sets, in insertion order
-        [[nodiscard]] absl::Span<
-            const std::pair< std::string, const PointSet3D* > >
-            items() const;
-
-    private:
-        std::vector< std::pair< std::string, const PointSet3D* > > items_;
-    };
+    void remove_parameters( std::vector< ParameterDescription >& parameters,
+        absl::Span< const std::string_view > names );
 } // namespace geode::internal
