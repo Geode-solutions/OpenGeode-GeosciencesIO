@@ -1086,17 +1086,17 @@ namespace
             const geode::SourceTerm& source ) const
         {
             const auto shifts = geode::internal::rate_change_shifts(
-                source.times, problem_.schedule() );
+                source.rates, problem_.schedule() );
             geode::internal::OgsCurve curve;
-            curve.coords.push_back( source.times.front() );
-            curve.values.push_back( source.rates.front() );
-            for( const auto change : geode::Range{ 1, source.times.size() } )
+            curve.coords.push_back( source.rates.front().time );
+            curve.values.push_back( source.rates.front().rate );
+            for( const auto change : geode::Range{ 1, source.rates.size() } )
             {
-                const auto start = source.times[change] + shifts[change];
+                const auto start = source.rates[change].time + shifts[change];
                 curve.coords.push_back( start );
-                curve.values.push_back( source.rates[change - 1] );
+                curve.values.push_back( source.rates[change - 1].rate );
                 curve.coords.push_back( start + shifts[change] );
-                curve.values.push_back( source.rates[change] );
+                curve.values.push_back( source.rates[change].rate );
             }
             return curve;
         }
@@ -1134,7 +1134,7 @@ namespace
                 else
                 {
                     add_constant_parameter(
-                        name, source.rates.front() / nb_vertices );
+                        name, source.rates.front().rate / nb_vertices );
                 }
                 auto term = sources.append_child( "source_term" );
                 add_text( term, "mesh", well->stem );
@@ -1228,14 +1228,14 @@ namespace
                         ? heat_mesh.volume
                         : static_cast< double >( heat_mesh.mesh.points.size() );
                 const auto name = absl::StrCat( "heat_", source.name );
-                if( source.times.empty() )
+                if( has_power_table( source ) )
                 {
-                    add_constant_parameter(
-                        name, source.powers.front() / divisor );
+                    add_curve_scaled_parameter( name, 1. / divisor );
                 }
                 else
                 {
-                    add_curve_scaled_parameter( name, 1. / divisor );
+                    add_constant_parameter(
+                        name, source.powers.front().power / divisor );
                 }
                 auto term = terms.append_child( "source_term" );
                 add_text( term, "mesh", heat_mesh.stem );
@@ -1294,11 +1294,18 @@ namespace
             add_text( node, "values", reals( curve.values ) );
         }
 
+        // A single power is constant
+        [[nodiscard]] static bool has_power_table(
+            const geode::HeatSource& source )
+        {
+            return source.powers.size() > 1;
+        }
+
         [[nodiscard]] bool has_heat_curves() const
         {
             return absl::c_any_of(
                 problem_.heat_sources(), []( const auto& source ) {
-                    return !source.second.times.empty();
+                    return has_power_table( source.second );
                 } );
         }
 
@@ -1307,11 +1314,18 @@ namespace
         {
             for( const auto& [source_id, source] : problem_.heat_sources() )
             {
-                if( !source.times.empty() )
+                if( !has_power_table( source ) )
                 {
-                    add_curve( curves, absl::StrCat( "heat_", source.name ),
-                        { source.times, source.powers } );
+                    continue;
                 }
+                geode::internal::OgsCurve curve;
+                for( const auto& [time, power] : source.powers )
+                {
+                    curve.coords.push_back( time );
+                    curve.values.push_back( power );
+                }
+                add_curve(
+                    curves, absl::StrCat( "heat_", source.name ), curve );
             }
         }
 

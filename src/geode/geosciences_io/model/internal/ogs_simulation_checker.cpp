@@ -443,9 +443,10 @@ namespace
                 }
                 // The Nodal source term is on the pressure only
                 if( is_thermal
-                    && absl::c_any_of( source.rates, []( double rate ) {
-                           return rate > 0;
-                       } ) )
+                    && absl::c_any_of(
+                        source.rates, []( const geode::RateStep& step ) {
+                            return step.rate > 0;
+                        } ) )
                 {
                     report_.add_warning( SIMULATION_CHECK_STAGE::simulator,
                         source_subject( source ),

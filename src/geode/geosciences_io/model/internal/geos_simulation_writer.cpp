@@ -289,7 +289,8 @@ namespace geode::internal
                 // GEOS source fluxes are positive when producing
                 if( !has_rate_schedule( source ) )
                 {
-                    set_real_attribute( node, "scale", -source.rates.front() );
+                    set_real_attribute(
+                        node, "scale", -source.rates.front().rate );
                     continue;
                 }
                 set_real_attribute( node, "scale", -1. );
@@ -1213,19 +1214,24 @@ namespace geode::internal
                 {
                     continue;
                 }
-                auto times = source.times;
                 const auto shifts =
-                    rate_change_shifts( times, problem_.schedule() );
-                for( const auto time_id : Indices{ times } )
+                    rate_change_shifts( source.rates, problem_.schedule() );
+                std::vector< double > times;
+                std::vector< double > rates;
+                times.reserve( source.rates.size() );
+                rates.reserve( source.rates.size() );
+                for( const auto step_id : Indices{ source.rates } )
                 {
-                    times[time_id] += shifts[time_id];
+                    const auto& step = source.rates[step_id];
+                    times.push_back( step.time + shifts[step_id] );
+                    rates.push_back( step.rate );
                 }
                 auto node = add_named_child( functions, "TableFunction",
                     source_rate_table_name( source ) );
                 set_attribute( node, "inputVarNames", "{ time }" );
                 set_attribute( node, "interpolation", "lower" );
                 set_attribute( node, "coordinates", geos_array( times ) );
-                set_attribute( node, "values", geos_array( source.rates ) );
+                set_attribute( node, "values", geos_array( rates ) );
             }
         }
 

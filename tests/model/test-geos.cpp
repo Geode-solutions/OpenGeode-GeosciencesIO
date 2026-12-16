@@ -605,7 +605,7 @@ geode::PhysicalProblem spe10_reference_problem( const geode::BRep& model )
     builder.set_solver_option( "geos", "nonlinear/newtonMaxIter", "40" );
     builder.set_solver_option( "geos", "nonlinear/lineSearchAction", "None" );
     // Water injected in the central well, 10 kg/s
-    builder.add_source_term( { "source", "water", {}, { 10. } } );
+    builder.add_source_term( { "source", "water", { { 0., 10. } } } );
     return problem;
 }
 
@@ -745,7 +745,7 @@ void test_toy_model_thermal()
             pattern );
     }
     builder.add_heat_source(
-        { "canister", ( *model.blocks().begin() ).id(), {}, { 1000. } } );
+        { "canister", ( *model.blocks().begin() ).id(), { { 0., 1000. } } } );
     check_export_failure( model, problem,
         "GEOS has no energy source term: heat sources are not supported by "
         "the GEOS exporter" );
@@ -820,7 +820,7 @@ void test_geos_rules()
     {
         auto problem = spe10_problem( model );
         geode::PhysicalProblemBuilder{ problem }.add_source_term(
-            { "missing", "water", {}, { 1. } } );
+            { "missing", "water", { { 0., 1. } } } );
         check_export_failure(
             model, problem, "has no perforations given to the exporter" );
     }
@@ -828,7 +828,7 @@ void test_geos_rules()
         auto problem = spe10_problem( model );
         geode::PhysicalProblemBuilder builder{ problem };
         builder.set_thermal( geode::ThermalParameters{ 300. } );
-        builder.add_source_term( { "missing", "water", {}, { 1. } } );
+        builder.add_source_term( { "missing", "water", { { 0., 1. } } } );
         check_export_failure( model, problem, "carry no energy" );
     }
     {
@@ -860,7 +860,7 @@ void test_registered_checker()
         report.is_simulable() && report.simulator() == "GEOS",
         "[Test] SPE10 problem should be simulable by GEOS: ", report.string() );
     geode::PhysicalProblemBuilder builder{ problem };
-    builder.add_source_term( { "missing", "water", {}, { 1. } } );
+    builder.add_source_term( { "missing", "water", { { 0., 1. } } } );
     geode::OpenGeodeGeosciencesIOModelException::test(
         checker->check().is_simulable(),
         "[Test] Source term wells are only checked by the exporter" );
@@ -1113,7 +1113,7 @@ void test_ignored_heat_source_points()
         registered.string() );
     auto with_source = mechanics_problem( model );
     geode::PhysicalProblemBuilder{ with_source }.add_heat_source(
-        { "canister", ( *model.blocks().begin() ).id(), {}, { 1. } } );
+        { "canister", ( *model.blocks().begin() ).id(), { { 0., 1. } } } );
     const auto refused = geode::internal::GeosSimulationChecker{
         with_source, model,
         geode::internal::GeosExportData{ {}, {}, { "canister" } }
@@ -2361,13 +2361,13 @@ pugi::xml_document export_rate_schedule( std::string_view name,
 void test_source_rate_schedule()
 {
     const std::array< geode::SourceTerm, 5 > sources{
-        geode::SourceTerm{
-            "source", "water", { 0., 3e5, 7.5e5, 3e6 }, { 10., 0., 5., 7. } },
-        geode::SourceTerm{ "sink1", "oil", { 0., 3e5 }, { -1., -2. } },
-        geode::SourceTerm{ "sink2", "oil", { 0. }, { -4. } },
+        geode::SourceTerm{ "source", "water",
+            { { 0., 10. }, { 3e5, 0. }, { 7.5e5, 5. }, { 3e6, 7. } } },
+        geode::SourceTerm{ "sink1", "oil", { { 0., -1. }, { 3e5, -2. } } },
+        geode::SourceTerm{ "sink2", "oil", { { 0., -4. } } },
         // No rate change, and no cell perforated
-        geode::SourceTerm{ "sink3", "oil", { 0., 1e5 }, { -3., -3. } },
-        geode::SourceTerm{ "outside", "oil", { 0., 2e5 }, { -1., -2. } }
+        geode::SourceTerm{ "sink3", "oil", { { 0., -3. }, { 1e5, -3. } } },
+        geode::SourceTerm{ "outside", "oil", { { 0., -1. }, { 2e5, -2. } } }
     };
     const auto deck = export_rate_schedule(
         "source_schedule", { 0., 2e6, 1e3, 5e5 }, sources );
@@ -2424,7 +2424,7 @@ void test_source_rate_schedule()
 void test_source_rate_large_times()
 {
     const std::array< geode::SourceTerm, 1 > sources{ geode::SourceTerm{
-        "source", "water", { 0., 3e10, 3.1e10 }, { 10., 0., 5. } } };
+        "source", "water", { { 0., 10. }, { 3e10, 0. }, { 3.1e10, 5. } } } };
     const auto deck = export_rate_schedule(
         "source_large_times", { 0., 1e11, 1e6, 1e9 }, sources );
     const auto times =
@@ -2436,12 +2436,22 @@ void test_source_rate_large_times()
         "[Test] The rates should start after large times" );
 }
 
+std::vector< geode::RateStep > unit_rates( const std::vector< double >& times )
+{
+    std::vector< geode::RateStep > rates;
+    for( const auto time : times )
+    {
+        rates.push_back( { time, 1. } );
+    }
+    return rates;
+}
+
 std::vector< double > exported_rate_times( std::string_view name,
     const geode::Schedule& schedule,
     const std::vector< double >& times )
 {
     const std::array< geode::SourceTerm, 1 > sources{ geode::SourceTerm{
-        "source", "water", times, std::vector< double >( times.size(), 1. ) } };
+        "source", "water", unit_rates( times ) } };
     const auto deck = export_rate_schedule( name, schedule, sources );
     return deck_list(
         deck_node( deck, "TableFunction", "sourceRate_source_water" )

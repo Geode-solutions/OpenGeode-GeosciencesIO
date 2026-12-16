@@ -59,16 +59,16 @@ namespace geode::internal
     }
 
     std::vector< double > rate_change_shifts(
-        absl::Span< const double > times, const Schedule& schedule )
+        absl::Span< const RateStep > rates, const Schedule& schedule )
     {
-        std::vector< double > shifts( times.size(), 0. );
-        for( const auto change : Range{ 1, times.size() } )
+        std::vector< double > shifts( rates.size(), 0. );
+        for( const auto change : Range{ 1, rates.size() } )
         {
-            const auto time = times[change];
-            auto duration = time - times[change - 1];
-            if( change + 1 < times.size() )
+            const auto time = rates[change].time;
+            auto duration = time - rates[change - 1].time;
+            if( change + 1 < rates.size() )
             {
-                duration = std::min( duration, times[change + 1] - time );
+                duration = std::min( duration, rates[change + 1].time - time );
             }
             for( const auto limit : { schedule.start_time, schedule.end_time } )
             {
@@ -95,10 +95,10 @@ namespace geode::internal
             {
                 continue;
             }
-            for( const auto change : Range{ 1, source.times.size() } )
+            for( const auto change : Range{ 1, source.rates.size() } )
             {
-                const auto time = source.times[change];
-                if( source.rates[change] != source.rates[change - 1]
+                const auto time = source.rates[change].time;
+                if( source.rates[change].rate != source.rates[change - 1].rate
                     && time > schedule.start_time && time < schedule.end_time )
                 {
                     changes.push_back( time );

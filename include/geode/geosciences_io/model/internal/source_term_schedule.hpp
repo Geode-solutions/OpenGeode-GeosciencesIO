@@ -31,6 +31,7 @@
 namespace geode
 {
     class PhysicalProblem;
+    struct RateStep;
     struct Schedule;
     struct SourceTerm;
 } // namespace geode
@@ -41,16 +42,16 @@ namespace geode::internal
     [[nodiscard]] bool has_rate_schedule( const SourceTerm& source_term );
 
     /*!
-     * Shift (s) after each time from which the exported tables give its rate.
-     * Simulators apply the rate at the end of a time step to the whole step:
-     * the step ending at a change, whose time is rounded, must get the
-     * previous rate.
-     * 0 for the first time, otherwise GLOBAL_EPSILON times the duration between
-     * the change and the closest of the other times and of the start and end of
-     * the simulation, and always enough to be kept by the rounding of the time.
+     * Shift (s) after the time of each step from which the exported tables give
+     * its rate. Simulators apply the rate at the end of a time step to the
+     * whole step: the step ending at a change, whose time is rounded, must get
+     * the previous rate. 0 for the first time, otherwise GLOBAL_EPSILON times
+     * the duration between the change and the closest of the other times and of
+     * the start and end of the simulation, and always enough to be kept by the
+     * rounding of the time.
      */
     [[nodiscard]] std::vector< double > rate_change_shifts(
-        absl::Span< const double > times, const Schedule& schedule );
+        absl::Span< const RateStep > rates, const Schedule& schedule );
 
     /// Times strictly inside the simulation schedule at which the rate of a
     /// source term on one of the exported wells changes: sorted, without
