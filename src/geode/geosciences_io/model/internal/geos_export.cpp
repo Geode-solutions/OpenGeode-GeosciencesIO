@@ -45,6 +45,7 @@
 #include <absl/types/span.h>
 
 #include <geode/basic/attribute_manager.hpp>
+#include <geode/basic/cancellation.hpp>
 #include <geode/basic/constant_attribute.hpp>
 #include <geode/basic/filename.hpp>
 #include <geode/basic/logger.hpp>
@@ -367,18 +368,26 @@ namespace geode::internal
         {
             check_problem();
         }
+        Cancellation::check();
         convert_model();
+        Cancellation::check();
         initialize_surface_cells( nb_solid_regions() );
+        Cancellation::check();
         transfer_physical_properties();
+        Cancellation::check();
         transfer_boundary_conditions();
         if( this->problem() != nullptr && this->problem()->solid_mechanics() )
         {
+            Cancellation::check();
             transfer_mechanics_properties();
+            Cancellation::check();
             transfer_mechanics_boundary_conditions();
         }
+        Cancellation::check();
         compute_well_boxes();
         if( this->problem() != nullptr )
         {
+            Cancellation::check();
             prepare_simulation();
         }
     }

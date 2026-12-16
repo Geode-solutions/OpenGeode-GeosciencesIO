@@ -36,6 +36,7 @@
 #include <pugixml.hpp>
 
 #include <geode/basic/attribute_manager.hpp>
+#include <geode/basic/cancellation.hpp>
 #include <geode/basic/logger.hpp>
 #include <geode/basic/range.hpp>
 #include <geode/basic/variable_attribute.hpp>
@@ -645,15 +646,23 @@ namespace geode::internal
         {
             check_problem();
         }
+        Cancellation::check();
         build_bulk();
+        Cancellation::check();
         orient_bulk();
+        Cancellation::check();
         compute_material_ids();
+        Cancellation::check();
         transfer_cell_properties();
+        Cancellation::check();
         build_boundary_meshes();
+        Cancellation::check();
         build_well_meshes();
         if( this->problem() != nullptr )
         {
+            Cancellation::check();
             build_heat_source_meshes();
+            Cancellation::check();
             compute_initial_values();
         }
     }
