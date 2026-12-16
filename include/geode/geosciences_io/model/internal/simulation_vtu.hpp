@@ -39,6 +39,16 @@ namespace geode
 
 namespace geode::internal
 {
+    /// How the strings of the FieldData (CRS names) are stored in a VTU file
+    enum struct VTU_FIELD_DATA_STRINGS
+    {
+        /// VTK String arrays
+        text,
+        /// UInt8 arrays of the same bytes, for the simulators reading only
+        /// numeric arrays. OpenGeode-IO reads both.
+        bytes
+    };
+
     /*!
      * Writes the solid polyhedra followed by \p extra_polygons in one VTU
      * UnstructuredGrid, all the cells sharing the solid vertices. Cell data
@@ -50,5 +60,6 @@ namespace geode::internal
     [[nodiscard]] bool save_simulation_vtu( std::string_view filename,
         const SolidMesh3D& solid,
         absl::Span< const PolygonVertices > extra_polygons,
-        const AttributeManager& cell_attributes );
+        const AttributeManager& cell_attributes,
+        VTU_FIELD_DATA_STRINGS field_data_strings );
 } // namespace geode::internal

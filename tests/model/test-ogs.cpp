@@ -82,6 +82,8 @@
 #include <geode/model/representation/builder/brep_builder.hpp>
 #include <geode/model/representation/io/brep_input.hpp>
 
+#include <geode/io/mesh/detail/vtk_crs.hpp>
+
 #include <geode/geosciences/explicit/mixin/core/stratigraphic_unit.hpp>
 #include <geode/geosciences/explicit/representation/builder/structural_model_builder.hpp>
 #include <geode/geosciences/explicit/representation/core/structural_model.hpp>
@@ -1438,6 +1440,42 @@ void test_ogs_mesh_only()
         "One boundary mesh per uniform boundary_pressure group" );
     check( !std::filesystem::exists( "ogs_mesh_only/ogs_mesh_only.prj" ),
         "No project file without problem" );
+}
+
+// OGS crashes on the FieldData arrays which are not numeric
+void test_ogs_crs_field_data()
+{
+    const auto model = load_picasso();
+    std::filesystem::remove_all( "ogs_crs" );
+    geode::BRepOgsExporter exporter{ model, "ogs_crs" };
+    exporter.run();
+    auto content = read_file( "ogs_crs/ogs_crs.vtu" );
+    // The raw AppendedData is not XML: parse only what is before it
+    content.resize( content.find( "<AppendedData" ) );
+    content.append( "</VTKFile>" );
+    pugi::xml_document document;
+    check( static_cast< bool >(
+               document.load_buffer( content.data(), content.size() ) ),
+        "The bulk mesh header must be valid XML" );
+    const auto field_data =
+        document.select_node( "//UnstructuredGrid/FieldData" ).node();
+    const auto arrays = field_data.children();
+    check( std::distance( arrays.begin(), arrays.end() ) == 1,
+        "The bulk mesh must keep its active CRS only" );
+    const auto active_crs = *arrays.begin();
+    check( std::string_view{ active_crs.name() } == "DataArray"
+               && std::string_view{ active_crs.attribute( "type" ).value() }
+                      == "UInt8",
+        "The active CRS must be stored as bytes" );
+    check( active_crs.attribute( "Name" ).value()
+               == geode::detail::ACTIVE_CRS_FIELD_DATA,
+        "The active CRS array must keep its name" );
+    check( active_crs.attribute( "NumberOfTuples" ).as_uint()
+               == ascii_values< int >( active_crs ).size(),
+        "The active CRS must have one tuple per byte" );
+    check( geode::detail::read_ascii_string_array( active_crs )
+               == std::vector< std::string >{ "CRS3D_points" },
+        "OpenGeode-IO must read the active CRS" );
 }
 
 void test_ogs_boundary_meshes()
@@ -3981,6 +4019,7 @@ int main()
         test_ogs_unsupported_cells();
         test_ogs_invalid_names();
         test_ogs_mesh_only();
+        test_ogs_crs_field_data();
         test_ogs_boundary_meshes();
         test_ogs_well_mesh();
         test_ogs_regular_grid();
