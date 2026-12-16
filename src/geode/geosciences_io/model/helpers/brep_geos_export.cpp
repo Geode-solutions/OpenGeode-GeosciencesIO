@@ -25,7 +25,6 @@
 #include <geode/geosciences_io/model/helpers/brep_geos_export.hpp>
 
 #include <geode/geosciences_io/model/internal/geos_export.hpp>
-#include <geode/geosciences_io/model/internal/simulation_regions.hpp>
 #include <geode/model/representation/core/brep.hpp>
 
 #include <geode/basic/pimpl_impl.hpp>
@@ -43,13 +42,6 @@ namespace geode
         {
         }
         virtual ~Impl() = default;
-
-    protected:
-        [[nodiscard]] internal::SimulationRegions create_region_definitions(
-            const BRep& model ) const final
-        {
-            return internal::brep_block_regions( model );
-        }
     };
 
     BRepGeosExporter::BRepGeosExporter(

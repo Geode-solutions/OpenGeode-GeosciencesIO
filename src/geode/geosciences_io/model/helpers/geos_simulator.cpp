@@ -21,7 +21,7 @@
  *
  */
 
-#include <geode/geosciences_io/model/internal/geos_simulator_description.hpp>
+#include <geode/geosciences_io/model/helpers/geos_simulator.hpp>
 
 #include <array>
 #include <string>
@@ -29,9 +29,21 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <geode/geosciences/simulation/core/fluid.hpp>
+#include <geode/basic/pimpl_impl.hpp>
 
+#include <geode/model/representation/core/brep.hpp>
+
+#include <geode/geosciences/explicit/representation/core/structural_model.hpp>
+#include <geode/geosciences/simulation/core/fluid.hpp>
+#include <geode/geosciences/simulation/core/physical_problem.hpp>
+
+#include <geode/geosciences_io/model/helpers/brep_geos_export.hpp>
+#include <geode/geosciences_io/model/helpers/structural_model_geos_export.hpp>
+#include <geode/geosciences_io/model/internal/geos_export.hpp>
+#include <geode/geosciences_io/model/internal/geos_simulation_checker.hpp>
 #include <geode/geosciences_io/model/internal/geos_simulation_rules.hpp>
+#include <geode/geosciences_io/model/internal/geos_xml.hpp>
+#include <geode/geosciences_io/model/internal/named_point_sets.hpp>
 #include <geode/geosciences_io/model/internal/simulation_xml.hpp>
 
 // Every adjustment cites the line of geos_simulation_checker.cpp (the
@@ -151,16 +163,107 @@ namespace
     }
 } // namespace
 
-namespace geode::internal
+namespace
 {
-    std::string_view GeosSimulatorDescription::name() const
-    {
-        return "GEOS";
-    }
+    template < typename Model >
+    struct GeosExporterOf;
 
-    // Every simulation
+    template <>
+    struct GeosExporterOf< geode::BRep >
+    {
+        using type = geode::BRepGeosExporter;
+    };
+
+    template <>
+    struct GeosExporterOf< geode::StructuralModel >
+    {
+        using type = geode::StructuralModelGeosExporter;
+    };
+} // namespace
+
+namespace geode
+{
+    template < typename Model >
+    class GeosSimulator< Model >::Impl
+    {
+    public:
+        void add_well_perforations(
+            const PointSet3D& well_perforations, std::string_view name )
+        {
+            // Same rule as the exporter: write_inputs cannot refuse the name
+            OpenGeodeGeosciencesIOModelException::check_exception(
+                name.empty() || internal::is_valid_geos_list_item( name ),
+                nullptr, OpenGeodeException::TYPE::data,
+                "[GeosSimulator] Well perforations name \"", name,
+                "\" must contain no whitespace, comma nor brace." );
+            wells_.add(
+                well_perforations, name, "[GeosSimulator] Well perforations" );
+        }
+
+        [[nodiscard]] SimulationReport check(
+            const Model& model, const PhysicalProblem& problem ) const
+        {
+            // Same data as the check of the exporter, which has no heat source
+            // points: write_inputs gives it none
+            return internal::GeosSimulationChecker{
+                problem, model,
+                internal::GeosExportData{
+                    internal::geos_simulator_regions( model ), well_names(),
+                    {} }
+            }.check();
+        }
+
+        void write_inputs( const Model& model,
+            const PhysicalProblem& problem,
+            std::string_view directory ) const
+        {
+            // Checked before the exporter creates the directory
+            const auto report = check( model, problem );
+            OpenGeodeGeosciencesIOModelException::check_exception(
+                report.is_simulable(), nullptr, OpenGeodeException::TYPE::data,
+                "[GeosSimulator] Cannot write the GEOS simulation deck.\n",
+                report.string() );
+            typename GeosExporterOf< Model >::type exporter{ model, directory };
+            for( const auto& [name, points] : wells_.items() )
+            {
+                exporter.add_well_perforations( *points, name );
+            }
+            exporter.set_physical_problem( problem );
+            exporter.run();
+        }
+
+    private:
+        [[nodiscard]] std::vector< std::string > well_names() const
+        {
+            std::vector< std::string > names;
+            names.reserve( wells_.items().size() );
+            for( const auto& item : wells_.items() )
+            {
+                names.push_back( item.first );
+            }
+            return names;
+        }
+
+    private:
+        internal::NamedPointSets wells_;
+    };
+
+    template < typename Model >
+    GeosSimulator< Model >::GeosSimulator() = default;
+
+    template < typename Model >
+    GeosSimulator< Model >::GeosSimulator( GeosSimulator&& ) noexcept = default;
+
+    template < typename Model >
+    GeosSimulator< Model >& GeosSimulator< Model >::operator=(
+        GeosSimulator&& ) noexcept = default;
+
+    template < typename Model >
+    GeosSimulator< Model >::~GeosSimulator() = default;
+
+    template < typename Model >
     absl::Span< const std::string_view >
-        GeosSimulatorDescription::supported_simulations() const
+        GeosSimulator< Model >::supported_simulations() const
     {
         static const auto supported = [] {
             std::vector< std::string_view > names;
@@ -173,10 +276,11 @@ namespace geode::internal
         return supported;
     }
 
-    std::vector< ParameterDescription > GeosSimulatorDescription::parameters(
+    template < typename Model >
+    std::vector< ParameterDescription > GeosSimulator< Model >::parameters(
         const SimulationDescription& simulation ) const
     {
-        auto parameters = SimulatorDescription::parameters( simulation );
+        auto parameters = Simulator< Model >::parameters( simulation );
         if( simulation.flow != SIMULATION_FLOW::none )
         {
             adjust_flow( simulation, parameters );
@@ -184,4 +288,30 @@ namespace geode::internal
         add_solver_options( simulation, parameters );
         return parameters;
     }
-} // namespace geode::internal
+
+    template < typename Model >
+    void GeosSimulator< Model >::add_well_perforations(
+        const PointSet3D& well_perforations, std::string_view name )
+    {
+        impl_->add_well_perforations( well_perforations, name );
+    }
+
+    template < typename Model >
+    SimulationReport GeosSimulator< Model >::check(
+        const Model& model, const PhysicalProblem& problem ) const
+    {
+        return impl_->check( model, problem );
+    }
+
+    template < typename Model >
+    void GeosSimulator< Model >::write_inputs( const Model& model,
+        const PhysicalProblem& problem,
+        std::string_view directory ) const
+    {
+        impl_->write_inputs( model, problem, directory );
+    }
+
+    template class opengeode_geosciencesio_model_api GeosSimulator< BRep >;
+    template class opengeode_geosciencesio_model_api
+        GeosSimulator< StructuralModel >;
+} // namespace geode

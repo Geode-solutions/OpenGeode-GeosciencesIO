@@ -28,7 +28,7 @@
 
 #include <absl/types/span.h>
 
-#include <geode/geosciences/simulation/helpers/simulation_catalog.hpp>
+#include <geode/geosciences/simulation/helpers/simulator.hpp>
 
 #include <geode/geosciences_io/model/common.hpp>
 
@@ -36,18 +36,20 @@ namespace geode::internal
 {
     /*!
      * Simulations the OGS project writer supports and the parameters it reads,
-     * checked against the OGS simulation checker. Registered in
-     * SimulatorDescriptionFactory as OGS_SIMULATOR_KEY.
+     * checked against the OGS simulation checker. check() does not know the
+     * exporter wells and heat source points.
      */
-    class OgsSimulatorDescription final : public SimulatorDescription
+    class opengeode_geosciencesio_model_api OgsSimulatorDescription final
+        : public BRepSimulator
     {
     public:
-        [[nodiscard]] std::string_view name() const final;
-
         [[nodiscard]] absl::Span< const std::string_view >
             supported_simulations() const final;
 
         [[nodiscard]] std::vector< ParameterDescription > parameters(
             const SimulationDescription& simulation ) const final;
+
+        [[nodiscard]] SimulationReport check(
+            const BRep& model, const PhysicalProblem& problem ) const final;
     };
 } // namespace geode::internal

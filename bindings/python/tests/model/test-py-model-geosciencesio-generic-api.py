@@ -92,8 +92,8 @@ def test_extensions():
     for cls in [geosciences.HorizonsStack2D, geosciences.HorizonsStack3D]:
         check("xml" in opengeode.input_extensions(cls), f"{cls.__name__} should read xml")
     check(
-        "geos" in geosciences.SimulationCheckerFactory.list_creators(),
-        "The GEOS simulation checker should be registered",
+        issubclass(opengeode_geosciencesio.BRepGeosSimulator, geosciences.BRepSimulator),
+        "BRepGeosSimulator should be a BRepSimulator",
     )
 
 

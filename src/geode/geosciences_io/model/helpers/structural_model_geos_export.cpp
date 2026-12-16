@@ -26,13 +26,9 @@
 #include <geode/geosciences_io/model/helpers/structural_model_geos_export.hpp>
 
 #include <geode/geosciences_io/model/internal/geos_export.hpp>
-#include <geode/geosciences_io/model/internal/simulation_regions.hpp>
-
-#include <geode/geosciences/explicit/mixin/core/stratigraphic_units.hpp>
 
 #include <geode/geosciences/explicit/representation/core/structural_model.hpp>
 
-#include <geode/basic/logger.hpp>
 #include <geode/basic/pimpl_impl.hpp>
 
 namespace geode
@@ -50,14 +46,6 @@ namespace geode
         {
         }
         virtual ~Impl() = default;
-
-    protected:
-        [[nodiscard]] internal::SimulationRegions create_region_definitions(
-            const StructuralModel& model ) const final
-        {
-            return internal::structural_model_unit_regions(
-                model, "[StructuralModelGeosExporter]" );
-        }
     };
 
     StructuralModelGeosExporter::StructuralModelGeosExporter(

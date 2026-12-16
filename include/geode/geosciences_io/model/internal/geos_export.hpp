@@ -68,7 +68,9 @@ namespace geode
     ALIAS_3D( AABBTree );
     ALIAS_3D( Point );
     class AttributeManager;
+    class BRep;
     class PhysicalProblem;
+    class StructuralModel;
 } // namespace geode
 
 namespace geode::internal
@@ -78,6 +80,16 @@ namespace geode::internal
 
 namespace geode::internal
 {
+    /// GEOS cell regions of the model: one per Block, then one per
+    /// BlockCollection
+    [[nodiscard]] SimulationRegions geos_simulator_regions( const BRep& model );
+
+    /// GEOS cell regions of the model: one per StratigraphicUnit (merging its
+    /// Blocks), one per Block of no StratigraphicUnit, then one per
+    /// BlockCollection
+    [[nodiscard]] SimulationRegions geos_simulator_regions(
+        const StructuralModel& model );
+
     template < typename Model >
     class GeosExporterImpl : public SimulationExporterImpl< Model >
     {
@@ -98,8 +110,6 @@ namespace geode::internal
         void define_regions();
         [[nodiscard]] index_t nb_solid_regions() const;
         void initialize_surface_cells( index_t first_surface_region_id );
-        [[nodiscard]] virtual SimulationRegions create_region_definitions(
-            const Model& model ) const = 0;
 
         void compute_well_boxes();
         void write_well_perforations_boxes( pugi::xml_node& root ) const;

@@ -34,8 +34,6 @@
 
 namespace geode::internal
 {
-    inline constexpr auto GEOS_SIMULATOR_KEY = "geos";
-
     /// What only the GEOS exporter knows about the export
     struct GeosExportData
     {
@@ -49,8 +47,8 @@ namespace geode::internal
 
     /*!
      * Checks that a GEOS deck can be written for a problem on a model.
-     * Registered as GEOS_SIMULATOR_KEY, it does not know the exporter wells,
-     * heat source points and regions: source term wells, ignored heat source
+     * Without GeosExportData, it does not know the wells, heat source points
+     * and regions: source term wells, ignored heat source
      * points and the assignment of materials to GEOS regions merging several
      * Blocks (e.g. StratigraphicUnits) are only checked with GeosExportData.
      */

@@ -23,31 +23,46 @@
 
 #pragma once
 
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <absl/types/span.h>
 
-#include <geode/geosciences/simulation/helpers/simulation_catalog.hpp>
-
 #include <geode/geosciences_io/model/common.hpp>
+
+namespace geode
+{
+    FORWARD_DECLARATION_DIMENSION_CLASS( PointSet );
+    ALIAS_3D( PointSet );
+} // namespace geode
 
 namespace geode::internal
 {
     /*!
-     * Simulations the GEOS deck writer supports and the parameters it reads,
-     * checked against the GEOS simulation checker. Registered in
-     * SimulatorDescriptionFactory as GEOS_SIMULATOR_KEY.
+     * Point sets given to a simulator under a name (well perforations, heat
+     * source points), kept by reference: they must outlive this object.
      */
-    class GeosSimulatorDescription final : public SimulatorDescription
+    class NamedPointSets
     {
     public:
-        [[nodiscard]] std::string_view name() const final;
+        /*!
+         * Adds the point set under this name. Throws a data error if the name
+         * is empty or already added.
+         * @param[in] context Prefix of the exception messages, e.g.
+         * "[GeosSimulator] Well perforations"
+         */
+        void add( const PointSet3D& points,
+            std::string_view name,
+            std::string_view context );
 
-        [[nodiscard]] absl::Span< const std::string_view >
-            supported_simulations() const final;
+        /// Names and point sets, in insertion order
+        [[nodiscard]] absl::Span<
+            const std::pair< std::string, const PointSet3D* > >
+            items() const;
 
-        [[nodiscard]] std::vector< ParameterDescription > parameters(
-            const SimulationDescription& simulation ) const final;
+    private:
+        std::vector< std::pair< std::string, const PointSet3D* > > items_;
     };
 } // namespace geode::internal

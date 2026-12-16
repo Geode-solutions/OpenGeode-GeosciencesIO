@@ -187,7 +187,7 @@ def test_run(directory):
 
 def test_gil_release(directory):
     # The callables repeated by assert_gil_released contain only the call
-    # under test: the exporters and the checker are built before
+    # under test: the exporters are built before
     for exporter_class, name in EXPORTERS:
         model = load_brep() if name.startswith("BRep") else load_structural_model()
         folder = os.path.join(directory, "gil_" + name)
@@ -200,26 +200,6 @@ def test_gil_release(directory):
             os.path.basename(folder) + ".vtu" in os.listdir(folder),
             f"{name}: mesh missing after the released run",
         )
-    checker = geosciences.SimulationCheckerFactory.create(
-        "geos", geosciences.PhysicalProblem(), load_brep()
-    )
-    report = geode_test_env.assert_gil_released(
-        checker.check, deadline=60.0, name="GEOS SimulationChecker.check"
-    )
-    check(not report.is_simulable(), "The released check returns its report")
-
-
-def test_simulation_checker():
-    problem = geosciences.PhysicalProblem()
-    brep = load_brep()
-    check(
-        geosciences.SimulationCheckerFactory.has_creator("geos"),
-        "The GEOS checker should be registered",
-    )
-    report = geosciences.SimulationCheckerFactory.create("geos", problem, brep).check()
-    check(isinstance(report, geosciences.SimulationReport), "check returns a report")
-    check(not report.is_simulable(), "An empty problem is not simulable with GEOS")
-    check(report.nb_errors() > 0, "An empty problem has errors")
 
 
 def test_initialize():
@@ -251,7 +231,6 @@ def test_initialize():
 if __name__ == "__main__":
     test_documentation()
     test_initialize()
-    test_simulation_checker()
     with tempfile.TemporaryDirectory() as directory:
         test_keyword_arguments(directory)
         test_directory_errors(directory)

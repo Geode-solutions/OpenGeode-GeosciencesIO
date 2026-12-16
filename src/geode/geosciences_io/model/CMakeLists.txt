@@ -25,6 +25,7 @@ add_geode_library(
         "common.cpp"
         "helpers/brep_geos_export.cpp"
         "helpers/brep_ogs_export.cpp"
+        "helpers/geos_simulator.cpp"
         "helpers/petrel_well_tops.cpp"
         "helpers/structural_model_geos_export.cpp"
         "helpers/structural_model_ogs_export.cpp"
@@ -45,7 +46,6 @@ add_geode_library(
         "internal/geos_simulation_checker.cpp"
         "internal/geos_simulation_rules.cpp"
         "internal/geos_simulation_writer.cpp"
-        "internal/geos_simulator_description.cpp"
         "internal/geos_xml.cpp"
         "internal/gocad_common.cpp"
         "internal/horizons_stack_skua_input.cpp"
@@ -56,6 +56,7 @@ add_geode_library(
         "internal/ml_input.cpp"
         "internal/ml_output_brep.cpp"
         "internal/ml_output_structural_model.cpp"
+        "internal/named_point_sets.cpp"
         "internal/ogs_export.cpp"
         "internal/ogs_project_writer.cpp"
         "internal/ogs_simulation_checker.cpp"
@@ -72,6 +73,7 @@ add_geode_library(
         "internal/wl_well_input.cpp"
     PUBLIC_HEADERS
         "common.hpp"
+        "helpers/geos_simulator.hpp"
         "helpers/petrel_well_tops.hpp"
     INTERNAL_HEADERS
         "helpers/brep_geos_export.hpp"
@@ -96,7 +98,6 @@ add_geode_library(
         "internal/geos_simulation_checker.hpp"
         "internal/geos_simulation_rules.hpp"
         "internal/geos_simulation_writer.hpp"
-        "internal/geos_simulator_description.hpp"
         "internal/geos_xml.hpp"
         "internal/gocad_common.hpp"
         "internal/horizons_stack_skua_input.hpp"
@@ -108,6 +109,7 @@ add_geode_library(
         "internal/ml_output_brep.hpp"
         "internal/ml_output_impl.hpp"
         "internal/ml_output_structural_model.hpp"
+        "internal/named_point_sets.hpp"
         "internal/ogs_export.hpp"
         "internal/ogs_project_writer.hpp"
         "internal/ogs_simulation_checker.hpp"
@@ -125,13 +127,13 @@ add_geode_library(
         "internal/wl_well_input.hpp"
     PUBLIC_DEPENDENCIES
         OpenGeode::basic
+        OpenGeode-Geosciences::explicit
+        OpenGeode-Geosciences::simulation
     PRIVATE_DEPENDENCIES
         OpenGeode::geometry
         OpenGeode::mesh
         OpenGeode::model
-        OpenGeode-Geosciences::explicit
         OpenGeode-Geosciences::implicit
-        OpenGeode-Geosciences::simulation
         OpenGeode-IO::image
         OpenGeode-IO::mesh
         OpenGeode-IO::model

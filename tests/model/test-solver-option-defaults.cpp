@@ -36,8 +36,11 @@
 #include <geode/basic/range.hpp>
 
 #include <geode/geosciences/simulation/helpers/simulation_catalog.hpp>
+#include <geode/geosciences/simulation/helpers/simulator.hpp>
 
 #include <geode/geosciences_io/model/common.hpp>
+#include <geode/geosciences_io/model/helpers/geos_simulator.hpp>
+#include <geode/geosciences_io/model/internal/ogs_simulator_description.hpp>
 
 namespace
 {
@@ -53,14 +56,26 @@ namespace
             condition, "[Test] ", message );
     }
 
+    const geode::BRepSimulator& simulator_of( std::string_view key )
+    {
+        static const geode::BRepGeosSimulator geos;
+        static const geode::internal::OgsSimulatorDescription ogs;
+        if( key == "geos" )
+        {
+            return geos;
+        }
+        check( key == "ogs", "Unknown simulator" );
+        return ogs;
+    }
+
     // The solver option parameters the catalogue lists for a pair, with the
     // defaults the writer of the simulator uses
     Parameters solver_parameters(
         std::string_view simulator, std::string_view simulation )
     {
         Parameters result;
-        for( auto& parameter :
-            geode::simulation_parameters( simulator, simulation ) )
+        for( auto& parameter : simulator_of( simulator )
+                 .parameters( geode::simulation_description( simulation ) ) )
         {
             if( parameter.group
                 == geode::PARAMETER_GROUP::simulator_parameters )
@@ -240,8 +255,7 @@ namespace
     void test_ogs_defaults()
     {
         for( const auto simulation :
-            geode::SimulatorDescriptionFactory::create( "ogs" )
-                ->supported_simulations() )
+            simulator_of( "ogs" ).supported_simulations() )
         {
             check_options( solver_parameters( "ogs", simulation ),
                 absl::StrCat( "ogs ", simulation ) );

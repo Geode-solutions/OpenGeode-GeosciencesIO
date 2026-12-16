@@ -31,6 +31,7 @@
 
 #include <geode/geosciences/simulation/core/fluid.hpp>
 
+#include <geode/geosciences_io/model/internal/ogs_simulation_checker.hpp>
 #include <geode/geosciences_io/model/internal/ogs_simulation_rules.hpp>
 #include <geode/geosciences_io/model/internal/simulation_xml.hpp>
 
@@ -223,11 +224,6 @@ namespace
 
 namespace geode::internal
 {
-    std::string_view OgsSimulatorDescription::name() const
-    {
-        return "OGS";
-    }
-
     // The simulations of ogs_simulation_process
     absl::Span< const std::string_view >
         OgsSimulatorDescription::supported_simulations() const
@@ -249,7 +245,7 @@ namespace geode::internal
     std::vector< ParameterDescription > OgsSimulatorDescription::parameters(
         const SimulationDescription& simulation ) const
     {
-        auto parameters = SimulatorDescription::parameters( simulation );
+        auto parameters = BRepSimulator::parameters( simulation );
         if( simulation.flow != SIMULATION_FLOW::none )
         {
             adjust_flow( simulation, parameters );
@@ -264,5 +260,11 @@ namespace geode::internal
                             "output_restart", "output_restart_frequency" } );
         add_solver_options( simulation, parameters );
         return parameters;
+    }
+
+    SimulationReport OgsSimulatorDescription::check(
+        const BRep& model, const PhysicalProblem& problem ) const
+    {
+        return OgsSimulationChecker{ problem, model }.check();
     }
 } // namespace geode::internal

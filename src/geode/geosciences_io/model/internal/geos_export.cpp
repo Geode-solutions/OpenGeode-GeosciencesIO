@@ -210,6 +210,20 @@ namespace
 
 namespace geode::internal
 {
+    SimulationRegions geos_simulator_regions( const BRep& model )
+    {
+        auto regions = brep_block_regions( model );
+        add_block_collection_regions( model, regions );
+        return regions;
+    }
+
+    SimulationRegions geos_simulator_regions( const StructuralModel& model )
+    {
+        auto regions = structural_model_unit_regions( model, "[GeosRegions]" );
+        add_block_collection_regions( model, regions );
+        return regions;
+    }
+
     namespace
     {
         const SimulationNaming GEOS_NAMING{ "[GeosExporter]", "GEOS",
@@ -405,8 +419,7 @@ namespace geode::internal
     template < typename Model >
     void GeosExporterImpl< Model >::define_regions()
     {
-        region_definitions_ = create_region_definitions( this->model() );
-        add_block_collection_regions( this->model(), region_definitions_ );
+        region_definitions_ = geos_simulator_regions( this->model() );
     }
 
     template < typename Model >

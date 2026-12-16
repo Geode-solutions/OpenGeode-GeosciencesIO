@@ -70,9 +70,9 @@ def test_brep_export(data_dir):
     output = geosciences.OutputSettings()
     output.frequency = 5e7
     builder.set_output(output)
-    exporter = geosciences_io.BRepGeosExporter(model, output_path("python_geos"))
-    exporter.set_physical_problem(problem)
-    exporter.run()
+    geosciences_io.BRepGeosSimulator().write_inputs(
+        model, problem, output_path("python_geos")
+    )
     opengeode.load_brep_time_series(
         model, os.path.join(data_dir, "picasso_geos", "picasso_results.pvd")
     )
@@ -156,9 +156,9 @@ def test_mechanics_export(data_dir):
     builder.set_model_id(model.id())
     builder.set_solid_mechanics(geosciences.SolidMechanics())
     builder.set_schedule(geosciences.Schedule(0.0, 1.0, 1.0))
-    exporter = geosciences_io.BRepGeosExporter(model, output_path("python_gravity"))
-    exporter.set_physical_problem(problem)
-    exporter.run()
+    geosciences_io.BRepGeosSimulator().write_inputs(
+        model, problem, output_path("python_gravity")
+    )
     with open(
         os.path.join(output_path("python_gravity"), "python_gravity_simulation.xml")
     ) as deck:
@@ -215,11 +215,9 @@ def test_poromechanics_export(data_dir):
     builder.add_material(rock)
     builder.add_initial_condition(geosciences.UniformInitialCondition([], 1e7))
     builder.set_schedule(geosciences.Schedule(0.0, 1e5, 1e3))
-    exporter = geosciences_io.BRepGeosExporter(
-        model, output_path("python_poromechanics")
+    geosciences_io.BRepGeosSimulator().write_inputs(
+        model, problem, output_path("python_poromechanics")
     )
-    exporter.set_physical_problem(problem)
-    exporter.run()
     with open(
         os.path.join(
             output_path("python_poromechanics"),
@@ -232,15 +230,6 @@ def test_poromechanics_export(data_dir):
             raise ValueError("[Test] Poromechanics deck misses " + pattern)
 
 
-def test_structural_model_export(data_dir):
-    model_filename = os.path.join(data_dir, "test.lso")
-    model = opengeode.load_one(
-        geosciences.load_structural_model(model_filename), model_filename
-    )
-    geosciences_io.BRepGeosExporter(model, output_path("brep_to_geos"))
-    geosciences_io.StructuralModelGeosExporter(model, output_path("SM_to_geos"))
-
-
 if __name__ == "__main__":
     geosciences_io.OpenGeodeGeosciencesIOModelLibrary.initialize()
     test_dir = os.path.dirname(__file__)
@@ -248,4 +237,3 @@ if __name__ == "__main__":
     test_brep_export(data_dir)
     test_mechanics_export(data_dir)
     test_poromechanics_export(data_dir)
-    test_structural_model_export(data_dir)

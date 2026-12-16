@@ -21,6 +21,7 @@
  *
  */
 
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -35,6 +36,7 @@
 
 #include <geode/geosciences_io/model/helpers/brep_geos_export.hpp>
 #include <geode/geosciences_io/model/helpers/brep_ogs_export.hpp>
+#include <geode/geosciences_io/model/helpers/geos_simulator.hpp>
 #include <geode/geosciences_io/model/helpers/petrel_well_tops.hpp>
 #include <geode/geosciences_io/model/helpers/structural_model_geos_export.hpp>
 #include <geode/geosciences_io/model/helpers/structural_model_ogs_export.hpp>
@@ -138,6 +140,82 @@ namespace
         docs.class_doc = class_doc;
         return docs;
     }
+
+    // Docstrings of the simulators, shared by their BRep and StructuralModel
+    // classes
+    constexpr auto GEOS_SIMULATOR_DOC =
+        "GEOS simulator: checks PhysicalProblems on the model and writes their "
+        "GEOS input files (deck, mesh, well perforation boxes, tables); it "
+        "does not run GEOS. After write_inputs(model, problem, directory), "
+        "run GEOS in the directory with\n\n"
+        "    geosx -i <prefix>_simulation.xml\n\n"
+        "where <prefix> is the stem of the directory: its last path element "
+        "without extension, once the path is lexically normalized ('.' and "
+        "'..' resolved) and its trailing separator removed. GEOS writes the "
+        "results in the same directory, in vtkOutput.pvd (load them with "
+        "opengeode.load_brep_time_series). GEOS has no energy source term: "
+        "it takes no heat source points. supported_simulations, parameters "
+        "and check, bound on the base class, give the GEOS ones.";
+
+    constexpr auto STRUCTURAL_MODEL_GEOS_DOC =
+        " A StructuralModel is exported with one GEOS region per "
+        "StratigraphicUnit: a material or an initial condition must be given "
+        "on the StratigraphicUnit, not on its Blocks.";
+
+    constexpr auto GEOS_WELL_DOC =
+        "Add the perforations of the well with this name, used by the "
+        "SourceTerms on this well (perforations outside the model are "
+        "ignored with a warning). The simulator keeps the points alive and "
+        "reads them in write_inputs (they are not copied: changes made to "
+        "them later are seen). Raise OpenGeodeDataError if the name "
+        "is empty, already added, or contains whitespace, a comma or a brace "
+        "(GEOS list separators).";
+
+    constexpr auto GEOS_WRITE_DOC =
+        "Write the GEOS input files of the problem on the model in the "
+        "directory (created if needed), prefixed by the directory stem (see "
+        "the class documentation), with the wells added to the simulator. "
+        "Raise OpenGeodeDataError, with the report of check(model, problem), "
+        "if the problem cannot be simulated: the directory is then not "
+        "created. It may still raise OpenGeodeDataError on geometry issues "
+        "found while meshing, which check does not see. The warnings of the "
+        "report are logged. "
+        "The GIL is released during the call.";
+
+    // A simulator class on its Geosciences base class (bound by
+    // opengeode_geosciences): supported_simulations, parameters and check
+    // are inherited from it
+    template < typename Simulator, typename Model >
+    pybind11::class_< Simulator, geode::Simulator< Model > > define_simulator(
+        pybind11::module_& module,
+        const char* name,
+        const std::string& doc,
+        const char* init_doc,
+        const char* well_doc,
+        const char* write_doc )
+    {
+        pybind11::class_< Simulator, geode::Simulator< Model > > simulator(
+            module, name, doc.c_str() );
+        simulator.def( pybind11::init<>(), init_doc )
+            .def( "add_well_perforations", &Simulator::add_well_perforations,
+                pybind11::arg( "well_perforations" ), pybind11::arg( "name" ),
+                pybind11::keep_alive< 1, 2 >(), well_doc )
+            .def( "write_inputs", &Simulator::write_inputs,
+                pybind11::arg( "model" ), pybind11::arg( "problem" ),
+                pybind11::arg( "directory" ),
+                pybind11::call_guard< pybind11::gil_scoped_release >(),
+                write_doc );
+        return simulator;
+    }
+
+    template < typename Model >
+    void define_geos_simulator(
+        pybind11::module_& module, const char* name, const std::string& doc )
+    {
+        define_simulator< geode::GeosSimulator< Model >, Model >( module, name,
+            doc, "Build a simulator without well perforations", GEOS_WELL_DOC,
+            GEOS_WRITE_DOC );
+    }
 } // namespace
 
 PYBIND11_MODULE( opengeode_geosciencesio_py_model, module )
@@ -146,24 +224,32 @@ PYBIND11_MODULE( opengeode_geosciencesio_py_model, module )
         "OpenGeode-GeosciencesIO model formats: registers in the OpenGeode "
         "factories the readers and writers of StructuralModel (Gocad ML and "
         "LSO), the Shapefile reader of Section, the Gocad ML and FEM writers "
-        "of BRep, the Skua reader of HorizonsStack, the Well readers and the "
-        "GEOS and OGS simulation checkers, and binds apply_petrel_well_tops "
-        "and the GEOS and OGS (OpenGeoSys) exporters of BRep and "
-        "StructuralModel";
+        "of BRep, the Skua reader of HorizonsStack and the Well readers, "
+        "and binds apply_petrel_well_tops, the GEOS simulators of BRep and "
+        "StructuralModel (deriving from the BRepSimulator and "
+        "StructuralModelSimulator of opengeode_geosciences) and the GEOS and "
+        "OGS (OpenGeoSys) exporters of BRep and StructuralModel";
     geode::import_binding_dependency( module, "opengeode" );
     geode::import_binding_dependency( module, "opengeode_io" );
     geode::import_binding_dependency( module, "opengeode_geosciences" );
+    // The base classes of the simulators
+    geode::import_binding_dependency(
+        module, "opengeode_geosciences.opengeode_geosciences_py_simulation" );
     pybind11::class_< geode::OpenGeodeGeosciencesIOModelLibrary >( module,
         "OpenGeodeGeosciencesIOModelLibrary",
         "Initialization of the OpenGeode-GeosciencesIO model library" )
         .def_static( "initialize",
             &geode::OpenGeodeGeosciencesIOModelLibrary::initialize,
-            "Register the model readers and writers (Well readers included), "
-            "and the GEOS and OGS simulation checkers, in the OpenGeode "
-            "factories; also "
+            "Register the model readers and writers (Well readers included) "
+            "in the OpenGeode factories; also "
             "initializes the OpenGeode-Geosciences explicit, implicit and "
             "simulation libraries and the OpenGeode-GeosciencesIO and "
             "OpenGeode-IO mesh libraries; calling it again has no effect" );
+    define_geos_simulator< geode::BRep >(
+        module, "BRepGeosSimulator", GEOS_SIMULATOR_DOC );
+    define_geos_simulator< geode::StructuralModel >( module,
+        "StructuralModelGeosSimulator",
+        std::string{ GEOS_SIMULATOR_DOC } + STRUCTURAL_MODEL_GEOS_DOC );
     define_simulation_exporter< geode::BRepGeosExporter, geode::BRep >( module,
         "BRepGeosExporter",
         with_class_doc( GEOS_DOCS,

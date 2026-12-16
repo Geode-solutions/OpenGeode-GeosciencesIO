@@ -858,8 +858,7 @@ geode::PhysicalProblem two_phase_problem()
 geode::SimulationReport ogs_report(
     const geode::PhysicalProblem& problem, const geode::BRep& model )
 {
-    return geode::SimulationCheckerFactory::create( "ogs", problem, model )
-        ->check();
+    return geode::internal::OgsSimulationChecker{ problem, model }.check();
 }
 
 void check_refused( const geode::PhysicalProblem& problem,
@@ -1178,8 +1177,6 @@ void test_ogs_heat_source_checks()
 
 void test_ogs_registered_checker()
 {
-    check( geode::SimulationCheckerFactory::has_creator( "ogs" ),
-        "The ogs checker should be registered" );
     auto model = load_picasso();
     add_constant_boundary( model, east_surfaces( model ),
         geode::PHYSICAL_PROPERTY_NAME::boundary_pressure, 1e7 );
