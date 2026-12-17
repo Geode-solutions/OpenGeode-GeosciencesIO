@@ -23,9 +23,12 @@
 
 #include <geode/geosciences_io/model/internal/ogs_project_writer.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -48,6 +51,7 @@
 
 #include <geode/geosciences_io/model/internal/simulation_regions.hpp>
 #include <geode/geosciences_io/model/internal/simulation_xml.hpp>
+#include <geode/geosciences_io/model/internal/source_term_schedule.hpp>
 
 namespace
 {
@@ -174,7 +178,7 @@ namespace
             write_time_loop();
             write_process_variables();
             write_solvers();
-            if( is_two_phase() || has_heat_curves() )
+            if( is_two_phase() || has_heat_curves() || !rate_curves_.empty() )
             {
                 auto curves = root_.append_child( "curves" );
                 if( is_two_phase() )
@@ -182,6 +186,10 @@ namespace
                     write_two_phase_curves( curves );
                 }
                 write_heat_curves( curves );
+                for( const auto& [name, curve] : rate_curves_ )
+                {
+                    add_curve( curves, name, curve );
+                }
             }
         }
 
@@ -975,6 +983,26 @@ namespace
             add_real( pair, "delta_t", schedule.initial_time_step );
         }
 
+        // OGS ends a time step at each fixed output time: the rate changes are
+        // added to them, as OGS applies a single rate to a whole step
+        [[nodiscard]] std::vector< double > output_times() const
+        {
+            auto times = geode::internal::ogs_output_times(
+                problem_.schedule(), problem_.output() );
+            std::vector< std::string > well_names;
+            for( const auto& well : context_.wells )
+            {
+                well_names.push_back( well.name );
+            }
+            absl::c_copy(
+                geode::internal::rate_change_times( problem_, well_names ),
+                std::back_inserter( times ) );
+            absl::c_sort( times );
+            times.erase(
+                std::unique( times.begin(), times.end() ), times.end() );
+            return times;
+        }
+
         void write_output( pugi::xml_node& time_loop ) const
         {
             auto output = time_loop.append_child( "output" );
@@ -984,9 +1012,7 @@ namespace
                 output.append_child( "timesteps" ).append_child( "pair" );
             add_text( pair, "repeat", "1" );
             add_text( pair, "each_steps", absl::StrCat( OUTPUT_EACH_STEPS ) );
-            add_text( output, "fixed_output_times",
-                reals( geode::internal::ogs_output_times(
-                    problem_.schedule(), problem_.output() ) ) );
+            add_text( output, "fixed_output_times", reals( output_times() ) );
             write_output_variables( output.append_child( "variables" ) );
             add_text( output, "suffix", "_ts_{:timestep}_t_{:time}" );
         }
@@ -1055,6 +1081,26 @@ namespace
             }
         }
 
+        // OGS curves are linear: each change is a ramp as short as its shift
+        [[nodiscard]] geode::internal::OgsCurve rate_curve(
+            const geode::SourceTerm& source ) const
+        {
+            const auto shifts = geode::internal::rate_change_shifts(
+                source.rates, problem_.schedule() );
+            geode::internal::OgsCurve curve;
+            curve.coords.push_back( source.rates.front().time );
+            curve.values.push_back( source.rates.front().rate );
+            for( const auto change : geode::Range{ 1, source.rates.size() } )
+            {
+                const auto start = source.rates[change].time + shifts[change];
+                curve.coords.push_back( start );
+                curve.values.push_back( source.rates[change - 1].rate );
+                curve.coords.push_back( start + shifts[change] );
+                curve.values.push_back( source.rates[change].rate );
+            }
+            return curve;
+        }
+
         void add_source_terms( pugi::xml_node& variable )
         {
             auto sources = variable.append_child( "source_terms" );
@@ -1078,9 +1124,18 @@ namespace
                     continue;
                 }
                 const auto name = absl::StrCat( "source_", source_position );
-                add_constant_parameter( name,
-                    source.rate
-                        / static_cast< double >( well->mesh.points.size() ) );
+                const auto nb_vertices =
+                    static_cast< double >( well->mesh.points.size() );
+                if( geode::internal::has_rate_schedule( source ) )
+                {
+                    add_curve_scaled_parameter( name, 1. / nb_vertices );
+                    rate_curves_.emplace_back( name, rate_curve( source ) );
+                }
+                else
+                {
+                    add_constant_parameter(
+                        name, source.rates.front().rate / nb_vertices );
+                }
                 auto term = sources.append_child( "source_term" );
                 add_text( term, "mesh", well->stem );
                 add_text( term, "type", "Nodal" );
@@ -1173,14 +1228,14 @@ namespace
                         ? heat_mesh.volume
                         : static_cast< double >( heat_mesh.mesh.points.size() );
                 const auto name = absl::StrCat( "heat_", source.name );
-                if( source.times.empty() )
+                if( has_power_table( source ) )
                 {
-                    add_constant_parameter(
-                        name, source.powers.front() / divisor );
+                    add_curve_scaled_parameter( name, 1. / divisor );
                 }
                 else
                 {
-                    add_curve_scaled_parameter( name, 1. / divisor );
+                    add_constant_parameter(
+                        name, source.powers.front().power / divisor );
                 }
                 auto term = terms.append_child( "source_term" );
                 add_text( term, "mesh", heat_mesh.stem );
@@ -1239,11 +1294,18 @@ namespace
             add_text( node, "values", reals( curve.values ) );
         }
 
+        // A single power is constant
+        [[nodiscard]] static bool has_power_table(
+            const geode::HeatSource& source )
+        {
+            return source.powers.size() > 1;
+        }
+
         [[nodiscard]] bool has_heat_curves() const
         {
             return absl::c_any_of(
                 problem_.heat_sources(), []( const auto& source ) {
-                    return !source.second.times.empty();
+                    return has_power_table( source.second );
                 } );
         }
 
@@ -1252,11 +1314,18 @@ namespace
         {
             for( const auto& [source_id, source] : problem_.heat_sources() )
             {
-                if( !source.times.empty() )
+                if( !has_power_table( source ) )
                 {
-                    add_curve( curves, absl::StrCat( "heat_", source.name ),
-                        { source.times, source.powers } );
+                    continue;
                 }
+                geode::internal::OgsCurve curve;
+                for( const auto& [time, power] : source.powers )
+                {
+                    curve.coords.push_back( time );
+                    curve.values.push_back( power );
+                }
+                add_curve(
+                    curves, absl::StrCat( "heat_", source.name ), curve );
             }
         }
 
@@ -1300,6 +1369,9 @@ namespace
         const geode::internal::OgsProjectContext& context_;
         pugi::xml_node& root_;
         pugi::xml_node parameters_;
+        // Curve of each source term with a rate schedule, by parameter name
+        std::vector< std::pair< std::string, geode::internal::OgsCurve > >
+            rate_curves_;
     };
 } // namespace
 

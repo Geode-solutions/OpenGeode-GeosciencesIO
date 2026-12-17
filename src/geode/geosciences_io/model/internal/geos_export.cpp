@@ -1138,8 +1138,8 @@ namespace geode::internal
                 surface_cells_region_[surface_cell] );
         }
         duplicate_imported_fields( cell_attributes );
-        if( !save_simulation_vtu(
-                file_vtu, solid_->mesh(), surface_cells_, cell_attributes ) )
+        if( !save_simulation_vtu( file_vtu, solid_->mesh(), surface_cells_,
+                cell_attributes, VTU_FIELD_DATA_STRINGS::text ) )
         {
             throw OpenGeodeGeosciencesIOModelException{ nullptr,
                 OpenGeodeException::TYPE::data,

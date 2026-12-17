@@ -45,6 +45,8 @@
 #include <geode/basic/variable_attribute.hpp>
 #include <geode/tests_config.hpp>
 
+#include <pugixml.hpp>
+
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -603,7 +605,7 @@ geode::PhysicalProblem spe10_reference_problem( const geode::BRep& model )
     builder.set_solver_option( "geos", "nonlinear/newtonMaxIter", "40" );
     builder.set_solver_option( "geos", "nonlinear/lineSearchAction", "None" );
     // Water injected in the central well, 10 kg/s
-    builder.add_source_term( { "source", "water", 10. } );
+    builder.add_source_term( { "source", "water", { { 0., 10. } } } );
     return problem;
 }
 
@@ -743,7 +745,7 @@ void test_toy_model_thermal()
             pattern );
     }
     builder.add_heat_source(
-        { "canister", ( *model.blocks().begin() ).id(), {}, { 1000. } } );
+        { "canister", ( *model.blocks().begin() ).id(), { { 0., 1000. } } } );
     check_export_failure( model, problem,
         "GEOS has no energy source term: heat sources are not supported by "
         "the GEOS exporter" );
@@ -818,7 +820,7 @@ void test_geos_rules()
     {
         auto problem = spe10_problem( model );
         geode::PhysicalProblemBuilder{ problem }.add_source_term(
-            { "missing", "water", 1. } );
+            { "missing", "water", { { 0., 1. } } } );
         check_export_failure(
             model, problem, "has no perforations given to the exporter" );
     }
@@ -826,7 +828,7 @@ void test_geos_rules()
         auto problem = spe10_problem( model );
         geode::PhysicalProblemBuilder builder{ problem };
         builder.set_thermal( geode::ThermalParameters{ 300. } );
-        builder.add_source_term( { "missing", "water", 1. } );
+        builder.add_source_term( { "missing", "water", { { 0., 1. } } } );
         check_export_failure( model, problem, "carry no energy" );
     }
     {
@@ -858,7 +860,7 @@ void test_registered_checker()
         report.is_simulable() && report.simulator() == "GEOS",
         "[Test] SPE10 problem should be simulable by GEOS: ", report.string() );
     geode::PhysicalProblemBuilder builder{ problem };
-    builder.add_source_term( { "missing", "water", 1. } );
+    builder.add_source_term( { "missing", "water", { { 0., 1. } } } );
     geode::OpenGeodeGeosciencesIOModelException::test(
         checker->check().is_simulable(),
         "[Test] Source term wells are only checked by the exporter" );
@@ -1111,7 +1113,7 @@ void test_ignored_heat_source_points()
         registered.string() );
     auto with_source = mechanics_problem( model );
     geode::PhysicalProblemBuilder{ with_source }.add_heat_source(
-        { "canister", ( *model.blocks().begin() ).id(), {}, { 1. } } );
+        { "canister", ( *model.blocks().begin() ).id(), { { 0., 1. } } } );
     const auto refused = geode::internal::GeosSimulationChecker{
         with_source, model,
         geode::internal::GeosExportData{ {}, {}, { "canister" } }
@@ -2290,6 +2292,198 @@ void test_source_well_outside_model()
         "skipped" );
 }
 
+pugi::xml_document load_deck( const std::string& filename )
+{
+    pugi::xml_document deck;
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        deck.load_file( filename.c_str() ), "[Test] Cannot read ", filename );
+    return deck;
+}
+
+pugi::xml_node deck_node( const pugi::xml_document& deck,
+    std::string_view element,
+    std::string_view name )
+{
+    return deck
+        .select_node(
+            absl::StrCat( "//", element, "[@name='", name, "']" ).c_str() )
+        .node();
+}
+
+std::vector< double > deck_list( const pugi::xml_attribute& attribute )
+{
+    std::vector< double > values;
+    for( const auto token : absl::StrSplit(
+             attribute.value(), absl::ByAnyChar( "{}, " ), absl::SkipEmpty() ) )
+    {
+        values.push_back( std::stod( std::string{ token } ) );
+    }
+    return values;
+}
+
+bool are_close(
+    absl::Span< const double > values, absl::Span< const double > expected )
+{
+    return values.size() == expected.size()
+           && std::equal( values.begin(), values.end(), expected.begin(),
+               []( double value, double reference ) {
+                   return std::fabs( value - reference )
+                          <= 1e-9 * std::fabs( reference );
+               } );
+}
+
+pugi::xml_document export_rate_schedule( std::string_view name,
+    const geode::Schedule& schedule,
+    absl::Span< const geode::SourceTerm > sources )
+{
+    const auto model_filename = absl::StrCat(
+        geode::DATA_PATH, "grid_geos_with_physical_properties.og_brep" );
+    auto model =
+        geode::load_one( geode::load_brep( model_filename ), model_filename );
+    add_spe10_reference_boundary_conditions( model );
+    auto problem = spe10_reference_problem( model );
+    geode::PhysicalProblemBuilder builder{ problem };
+    builder.remove_source_term( problem.source_terms().begin()->first );
+    builder.set_schedule( schedule );
+    builder.set_output( geode::OutputSettings{} );
+    for( const auto& source : sources )
+    {
+        builder.add_source_term( source );
+    }
+    geode::BRepGeosExporter exporter( model, name );
+    exporter.set_physical_problem( problem );
+    add_spe10_wells( exporter );
+    add_vertical_well( exporter, "outside", -1000., -1000. );
+    exporter.run();
+    return load_deck( absl::StrCat( name, "/", name, "_simulation.xml" ) );
+}
+
+void test_source_rate_schedule()
+{
+    const std::array< geode::SourceTerm, 5 > sources{
+        geode::SourceTerm{ "source", "water",
+            { { 0., 10. }, { 3e5, 0. }, { 7.5e5, 5. }, { 3e6, 7. } } },
+        geode::SourceTerm{ "sink1", "oil", { { 0., -1. }, { 3e5, -2. } } },
+        geode::SourceTerm{ "sink2", "oil", { { 0., -4. } } },
+        // No rate change, and no cell perforated
+        geode::SourceTerm{ "sink3", "oil", { { 0., -3. }, { 1e5, -3. } } },
+        geode::SourceTerm{ "outside", "oil", { { 0., -1. }, { 2e5, -2. } } }
+    };
+    const auto deck = export_rate_schedule(
+        "source_schedule", { 0., 2e6, 1e3, 5e5 }, sources );
+    const auto check = []( bool condition, std::string_view message ) {
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            condition, "[Test] Source rate schedule: ", message );
+    };
+    const auto flux =
+        deck_node( deck, "SourceFlux", "sourceFlux_source_water" );
+    check(
+        flux.attribute( "scale" ).as_double() == -1.
+            && std::string_view{ flux.attribute( "component" ).value() } == "1"
+            && std::string_view{ flux.attribute( "functionName" ).value() }
+                   == "sourceRate_source_water",
+        "the flux is the opposite of the rate table" );
+    const auto table =
+        deck_node( deck, "TableFunction", "sourceRate_source_water" );
+    check( std::string_view{ table.attribute( "inputVarNames" ).value() }
+                   == "{ time }"
+               && std::string_view{ table.attribute( "interpolation" ).value() }
+                      == "lower",
+        "the table holds each rate until the next time" );
+    check( are_close(
+               deck_list( table.attribute( "values" ) ), { 10., 0., 5., 7. } ),
+        "wrong table rates" );
+    check( are_close( deck_list( table.attribute( "coordinates" ) ),
+               { 0., 300000.3, 750000.45, 3000001. } ),
+        "each rate starts just after its time" );
+    const auto constant =
+        deck_node( deck, "SourceFlux", "sourceFlux_sink2_oil" );
+    check( constant.attribute( "scale" ).as_double() == 4.
+               && !constant.attribute( "functionName" )
+               && !deck_node( deck, "TableFunction", "sourceRate_sink2_oil" ),
+        "a single rate is constant" );
+
+    // Both wells change at 3e5 s, and the change at 3e6 s is after the end
+    std::vector< double > event_times;
+    for( const auto& event :
+        deck.select_nodes( "//Events/SoloEvent[starts-with(@name, "
+                           "'rateChange_')][not(@target)]"
+                           "[following-sibling::PeriodicEvent[@name="
+                           "'solverApplications']]" ) )
+    {
+        event_times.push_back(
+            event.node().attribute( "targetTime" ).as_double() );
+    }
+    check( event_times == std::vector< double >{ 3e5, 7.5e5 },
+        "a time step ends at each rate change of the simulation" );
+    check( deck.select_nodes( "//Events/SoloEvent" ).size() == 2,
+        "no other event" );
+}
+
+// 1e-6 s is lost by rounding at these times
+void test_source_rate_large_times()
+{
+    const std::array< geode::SourceTerm, 1 > sources{ geode::SourceTerm{
+        "source", "water", { { 0., 10. }, { 3e10, 0. }, { 3.1e10, 5. } } } };
+    const auto deck = export_rate_schedule(
+        "source_large_times", { 0., 1e11, 1e6, 1e9 }, sources );
+    const auto times =
+        deck_list( deck_node( deck, "TableFunction", "sourceRate_source_water" )
+                .attribute( "coordinates" ) );
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        times.size() == 3 && times[1] > 3e10 && times[2] > 3.1e10
+            && times[1] < times[2],
+        "[Test] The rates should start after large times" );
+}
+
+std::vector< geode::RateStep > unit_rates( const std::vector< double >& times )
+{
+    std::vector< geode::RateStep > rates;
+    for( const auto time : times )
+    {
+        rates.push_back( { time, 1. } );
+    }
+    return rates;
+}
+
+std::vector< double > exported_rate_times( std::string_view name,
+    const geode::Schedule& schedule,
+    const std::vector< double >& times )
+{
+    const std::array< geode::SourceTerm, 1 > sources{ geode::SourceTerm{
+        "source", "water", unit_rates( times ) } };
+    const auto deck = export_rate_schedule( name, schedule, sources );
+    return deck_list(
+        deck_node( deck, "TableFunction", "sourceRate_source_water" )
+            .attribute( "coordinates" ) );
+}
+
+// The rate must start well before the end of a stage much shorter than the
+// previous one, or than the history before the simulation
+void test_source_rate_short_stages()
+{
+    const auto last = exported_rate_times(
+        "source_short_last", { 0., 1e10 + 5000., 1e6, 1e9 }, { 0., 1e10 } );
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        last.size() == 2 && last[1] > 1e10 && last[1] < 1e10 + 1.,
+        "[Test] A short last stage should keep its rate" );
+    const auto history = exported_rate_times(
+        "source_long_history", { 0., 1e5, 1e3, 1e4 }, { -1e10, -10., 100. } );
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        history.size() == 3 && history[1] > -10. && history[1] < 0.
+            && history[2] > 100. && history[2] < 101.,
+        "[Test] A long history should not delay the rates" );
+    // Stages of 20 minutes after one million years
+    constexpr double START{ 3.15576e13 };
+    const auto late = exported_rate_times( "source_late_stages",
+        { START, START + 3600., 100., 400. },
+        { START, START + 1200., START + 2400. } );
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        late.size() == 3 && late[1] > START + 1200. && late[1] < START + 1201.
+            && late[2] > START + 2400. && late[2] < START + 2401.,
+        "[Test] Short stages should be kept at large times" );
+}
+
 int main()
 {
     try
@@ -2309,6 +2503,9 @@ int main()
         test_property_missing_on_block();
         test_names_in_geos_lists();
         test_source_well_outside_model();
+        test_source_rate_schedule();
+        test_source_rate_large_times();
+        test_source_rate_short_stages();
         test_picasso();
         test_uniform_variable_boundary_condition();
         test_variable_boundary_condition();
