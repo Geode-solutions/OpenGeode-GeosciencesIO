@@ -119,13 +119,13 @@ add_geode_library(
         "internal/wl_well_input.hpp"
     PUBLIC_DEPENDENCIES
         OpenGeode::basic
-        OpenGeode-Geosciences::explicit
-        OpenGeode-Geosciences::simulation
     PRIVATE_DEPENDENCIES
         OpenGeode::geometry
         OpenGeode::mesh
         OpenGeode::model
+        OpenGeode-Geosciences::explicit
         OpenGeode-Geosciences::implicit
+        OpenGeode-Geosciences::simulation
         OpenGeode-IO::image
         OpenGeode-IO::mesh
         OpenGeode-IO::model
