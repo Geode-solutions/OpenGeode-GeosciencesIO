@@ -247,8 +247,10 @@ def test_signatures():
                 check(f"{argument}:" in first, f"{name}.{method} argument {argument}: {first}")
             check("arg0" not in doc, f"{name}.{method} has unnamed arguments")
             check(len(doc.splitlines()) > 2, f"{name}.{method} has a docstring")
+        # The modules are top-level in a build tree, in their package in a wheel
+        model_class = opengeode.BRep if model == "BRep" else geosciences.StructuralModel
         check(
-            f"model: {'opengeode_py_model.BRep' if model == 'BRep' else 'opengeode_geosciences_py_explicit.StructuralModel'}"
+            f"model: {model_class.__module__}.{model_class.__qualname__}"
             in vars(cls)["write_inputs"].__doc__,
             f"{name}.write_inputs model type",
         )
