@@ -24,11 +24,10 @@
 #include <geode/geosciences_io/model/internal/simulation_checks.hpp>
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
+#include <absl/strings/ascii.h>
 
-#include <geode/geosciences/simulation/core/heat_source.hpp>
-#include <geode/geosciences/simulation/core/physical_problem.hpp>
 #include <geode/geosciences/simulation/core/source_term.hpp>
+#include <geode/geosciences/simulation/helpers/internal/simulation_checker_helpers.hpp>
 
 namespace geode::internal
 {
@@ -42,44 +41,18 @@ namespace geode::internal
         }
         SimulationIssue issue{ SIMULATION_ISSUE_SEVERITY::error,
             SIMULATION_CHECK_STAGE::simulator,
-            absl::StrCat( "Source term on well \"", source.well, "\"" ),
-            "the well has no perforations given to the exporter" };
-        issue.fix = "add the well perforations to the exporter";
+            source_term_subject( source.well ),
+            "the well has no perforations given to the simulator" };
+        issue.fix = "add the well perforations to the simulator";
         report.add_issue( std::move( issue ) );
     }
 
-    void check_heat_source_points( const PhysicalProblem& problem,
-        absl::Span< const std::string > names,
-        SimulationReport& report )
+    bool is_alphanumeric_name( std::string_view name )
     {
-        const auto& heat_sources = problem.heat_sources();
-        for( const auto& name : names )
-        {
-            const auto source = absl::c_find_if(
-                heat_sources, [&name]( const auto& candidate ) {
-                    return candidate.second.name == name;
-                } );
-            if( source == heat_sources.end() )
-            {
-                SimulationIssue issue{ SIMULATION_ISSUE_SEVERITY::warning,
-                    SIMULATION_CHECK_STAGE::simulator,
-                    absl::StrCat( "Heat source points \"", name, "\"" ),
-                    "no heat source of the problem has this name: the points "
-                    "are ignored" };
-                issue.fix = "add a point heat source with this name";
-                report.add_issue( std::move( issue ) );
-            }
-            else if( source->second.block )
-            {
-                SimulationIssue issue{ SIMULATION_ISSUE_SEVERITY::warning,
-                    SIMULATION_CHECK_STAGE::simulator,
-                    absl::StrCat( "Heat source \"", name, "\"" ),
-                    "the heat source is in a Block: the points given to the "
-                    "exporter under its name are ignored" };
-                issue.fix = "add a separate point heat source for the points, "
-                            "or remove its Block";
-                report.add_issue( std::move( issue ) );
-            }
-        }
+        return !name.empty() && absl::c_all_of( name, []( char character ) {
+            return absl::ascii_isalnum(
+                       static_cast< unsigned char >( character ) )
+                   || character == '_' || character == '-';
+        } );
     }
 } // namespace geode::internal

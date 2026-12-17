@@ -88,7 +88,7 @@ namespace geode::internal
         /// the stress of the solid: total stress + Biot coefficient x pore
         /// pressure
         std::optional< GeosCellArray > initial_stress;
-        /// Names of the well perforation sets given to the exporter
+        /// Names of the well perforation sets given to the simulator
         std::vector< std::string > well_names;
     };
 

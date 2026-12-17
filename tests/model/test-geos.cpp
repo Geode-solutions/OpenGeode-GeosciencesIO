@@ -67,9 +67,7 @@
 #include <geode/geosciences/explicit/representation/builder/structural_model_builder.hpp>
 #include <geode/geosciences/explicit/representation/core/structural_model.hpp>
 
-#include <geode/geosciences_io/model/helpers/brep_geos_export.hpp>
-#include <geode/geosciences_io/model/helpers/structural_model_geos_export.hpp>
-#include <geode/geosciences_io/model/internal/geos_simulation_checker.hpp>
+#include <geode/geosciences_io/model/helpers/geos_simulator.hpp>
 
 #include <absl/strings/str_split.h>
 #include <geode/geometry/bounding_box.hpp>
@@ -187,36 +185,50 @@ void add_block_property( geode::BRep& model,
         property, geode::Block3D::component_type_static(), attribute_id );
 }
 
-void test_picasso()
+geode::PhysicalProblem single_phase_problem()
 {
-    // Load structural model
-    const auto model_filename =
-        absl::StrCat( geode::DATA_PATH, "picasso.og_brep" );
-    auto model =
-        geode::load_one( geode::load_brep( model_filename ), model_filename );
-    const auto surfaces = east_surfaces( model );
-    geode::OpenGeodeGeosciencesIOModelException::test(
-        !surfaces.empty(), "[Test] No east Surface found" );
-    add_boundary_condition< geode::ConstantAttribute >( model, surfaces,
-        geode::PHYSICAL_PROPERTY_NAME::boundary_pressure, "pressure", 1e7 );
-    add_boundary_condition< geode::ConstantAttribute >( model, surfaces,
-        geode::PHYSICAL_PROPERTY_NAME::boundary_temperature, "temperature",
-        350. );
-    add_boundary_condition< geode::ConstantAttribute >( model, surfaces,
-        geode::PHYSICAL_PROPERTY_NAME::boundary_oil_fraction, "oil_fraction",
-        0.9995 );
-    add_boundary_condition< geode::ConstantAttribute >( model, surfaces,
-        geode::PHYSICAL_PROPERTY_NAME::boundary_water_fraction,
-        "water_fraction", 0.0005 );
-    geode::BRepGeosExporter exporter( model, "picasso" );
-    exporter.run();
-    const auto deck = read_file( "picasso/picasso_simulation.xml" );
-    geode::OpenGeodeGeosciencesIOModelException::test(
-        absl::StrContains( deck, "component=\"0\"" )
-            && absl::StrContains( deck, "component=\"2\"" )
-            && !absl::StrContains( deck, "component=\"1\"" ),
-        "[Test] Boundary fractions must use the fixed oil=0, water=2 "
-        "component indices" );
+    geode::PhysicalProblem problem;
+    geode::PhysicalProblemBuilder builder{ problem };
+    auto flow = std::make_shared< geode::SinglePhaseFlow >();
+    flow->set_fluid( std::make_shared< geode::SinglePhaseFluid >(
+        std::vector< geode::PHASE >{ geode::PHASE::water },
+        std::vector< geode::FluidComponent >{ { "water", 0.018 } }, 1000., 1e-3,
+        4.5e-10, 0., 1e5 ) );
+    builder.set_flow( flow );
+    geode::Material rock;
+    rock.name = "rock";
+    rock.pore_compressibility = 1e-9;
+    rock.reference_pressure = 1e7;
+    rock.porosity = 0.2;
+    rock.permeability = std::array< double, 3 >{ 1e-13, 1e-13, 1e-14 };
+    builder.add_material( rock );
+    builder.add_initial_condition(
+        std::make_shared< geode::UniformInitialCondition >(
+            std::vector< geode::uuid >{}, 1e7 ) );
+    builder.set_schedule( { 0., 1e5, 1e3, 1e4 } );
+    geode::OutputSettings output;
+    output.frequency = 5e4;
+    builder.set_output( output );
+    return problem;
+}
+
+// Single-phase problem whose porosity and permeability are read on the Blocks
+geode::PhysicalProblem block_properties_problem(
+    bool porosity, bool permeability )
+{
+    auto problem = single_phase_problem();
+    const auto& [material_id, material] = *problem.materials().begin();
+    auto rock = material;
+    if( porosity )
+    {
+        rock.porosity.reset();
+    }
+    if( permeability )
+    {
+        rock.permeability.reset();
+    }
+    geode::PhysicalProblemBuilder{ problem }.set_material( material_id, rock );
+    return problem;
 }
 
 std::string read_file( const std::string& filename )
@@ -304,8 +316,8 @@ void test_uniform_variable_boundary_condition()
     const auto surfaces = east_surfaces( model );
     add_boundary_condition< geode::VariableAttribute >( model, surfaces,
         geode::PHYSICAL_PROPERTY_NAME::boundary_pressure, "pressure", 1e7 );
-    geode::BRepGeosExporter exporter( model, "picasso_uniform" );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs(
+        model, single_phase_problem(), "picasso_uniform" );
     const auto xml =
         read_file( "picasso_uniform/picasso_uniform_simulation.xml" );
     geode::OpenGeodeGeosciencesIOModelException::test(
@@ -401,8 +413,8 @@ void test_variable_boundary_condition()
             geode::PHYSICAL_PROPERTY_NAME::boundary_pressure, "pressure", 0. );
     const auto pressure_range =
         set_depth_pressures( model, surfaces, attribute_id );
-    geode::BRepGeosExporter exporter( model, "picasso_variable" );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs(
+        model, single_phase_problem(), "picasso_variable" );
 
     const auto xml =
         read_file( "picasso_variable/picasso_variable_simulation.xml" );
@@ -425,10 +437,7 @@ void test_variable_boundary_condition()
         }
     }
 }
-void add_vertical_well( geode::BRepGeosExporter& exporter,
-    std::string_view name,
-    double x,
-    double y )
+std::unique_ptr< geode::PointSet3D > vertical_well( double x, double y )
 {
     static constexpr std::array< double, 2 > LAYER_CENTERS_Z{ 0.305, 0.915 };
     auto point_set = geode::PointSet3D::create(
@@ -438,16 +447,7 @@ void add_vertical_well( geode::BRepGeosExporter& exporter,
     {
         builder->create_point( geode::Point3D{ { x, y, z } } );
     }
-    exporter.add_well_perforations( *point_set, name );
-}
-
-void add_spe10_wells( geode::BRepGeosExporter& exporter )
-{
-    add_vertical_well( exporter, "source", 185.93, 336.8 );
-    add_vertical_well( exporter, "sink1", 3.048, 1.524 );
-    add_vertical_well( exporter, "sink2", 3.048, 669.036 );
-    add_vertical_well( exporter, "sink3", 362.712, 1.524 );
-    add_vertical_well( exporter, "sink4", 362.712, 669.036 );
+    return point_set;
 }
 
 std::shared_ptr< geode::DeadOilFluid > three_phase_dead_oil()
@@ -636,14 +636,24 @@ void test_spe10_reference()
     add_block_property( model, geode::PHYSICAL_PROPERTY_NAME::initial_stress,
         "initial_stress", std::array< double, 3 >{ 1e7, 1e7, 2e7 } );
     const auto problem = spe10_reference_problem( model );
-    geode::BRepGeosExporter exporter( model, "spe10_reference" );
-    exporter.set_physical_problem( problem );
-    add_spe10_wells( exporter );
-    exporter.run();
-    // A second run must write the same deck
-    exporter.run();
+    const auto source = vertical_well( 185.93, 336.8 );
+    const auto sink1 = vertical_well( 3.048, 1.524 );
+    const auto sink2 = vertical_well( 3.048, 669.036 );
+    const auto sink3 = vertical_well( 362.712, 1.524 );
+    const auto sink4 = vertical_well( 362.712, 669.036 );
+    geode::BRepGeosSimulator simulator;
+    simulator.add_well_perforations( *source, "source" );
+    simulator.add_well_perforations( *sink1, "sink1" );
+    simulator.add_well_perforations( *sink2, "sink2" );
+    simulator.add_well_perforations( *sink3, "sink3" );
+    simulator.add_well_perforations( *sink4, "sink4" );
+    simulator.write_inputs( model, problem, "spe10_reference" );
     const auto deck =
         read_file( "spe10_reference/spe10_reference_simulation.xml" );
+    simulator.write_inputs( model, problem, "spe10_reference" );
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        read_file( "spe10_reference/spe10_reference_simulation.xml" ) == deck,
+        "[Test] A second write should give the same deck" );
     geode::OpenGeodeGeosciencesIOModelException::test(
         !absl::StrContains( deck, "solid_stress" ),
         "[Test] Flow deck should ignore the initial stress" );
@@ -728,9 +738,8 @@ void test_toy_model_thermal()
     // Small first step: the boundary temperature jump is stiff on small cells
     builder.set_schedule( { 0., 1e5, 10., 1e4 } );
 
-    geode::BRepGeosExporter exporter( model, "toy_model_thermal" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs(
+        model, problem, "toy_model_thermal" );
     const auto deck =
         read_file( "toy_model_thermal/toy_model_thermal_simulation.xml" );
     for( const auto* pattern : { "<SinglePhaseFVM",
@@ -745,19 +754,17 @@ void test_toy_model_thermal()
     builder.add_heat_source(
         { "canister", ( *model.blocks().begin() ).id(), {}, { 1000. } } );
     check_export_failure( model, problem,
-        "GEOS has no energy source term: heat sources are not supported by "
-        "the GEOS exporter" );
+        "GEOS has no energy source term: heat sources are not supported" );
 }
 
 void check_export_failure( const geode::BRep& model,
     const geode::PhysicalProblem& problem,
     std::string_view keyword )
 {
-    geode::BRepGeosExporter exporter( model, "grid_geos_failure" );
-    exporter.set_physical_problem( problem );
     try
     {
-        exporter.run();
+        geode::BRepGeosSimulator{}.write_inputs(
+            model, problem, "grid_geos_failure" );
     }
     catch( const geode::OpenGeodeException& exception )
     {
@@ -820,7 +827,7 @@ void test_geos_rules()
         geode::PhysicalProblemBuilder{ problem }.add_source_term(
             { "missing", "water", 1. } );
         check_export_failure(
-            model, problem, "has no perforations given to the exporter" );
+            model, problem, "has no perforations given to the simulator" );
     }
     {
         auto problem = spe10_problem( model );
@@ -830,7 +837,7 @@ void test_geos_rules()
         check_export_failure( model, problem, "carry no energy" );
     }
     {
-        // Without its source term, which needs wells given to the exporter
+        // Without its source term, which needs wells given to the simulator
         auto problem = spe10_reference_problem( model );
         geode::PhysicalProblemBuilder{ problem }.remove_source_term(
             problem.source_terms().begin()->first );
@@ -838,8 +845,8 @@ void test_geos_rules()
     }
 }
 
-// The registered checker does not know the exporter wells
-void test_registered_checker()
+// The simulator checks the problem with the wells given to it
+void test_geos_simulator_check()
 {
     const auto model_filename = absl::StrCat(
         geode::DATA_PATH, "grid_geos_with_physical_properties.og_brep" );
@@ -847,21 +854,21 @@ void test_registered_checker()
         geode::load_one( geode::load_brep( model_filename ), model_filename );
     add_spe10_boundary_conditions( model );
     add_spe10_gas_fraction( model );
-    geode::OpenGeodeGeosciencesIOModelException::test(
-        geode::SimulationCheckerFactory::has_creator( "geos" ),
-        "[Test] The GEOS checker should be registered" );
     auto problem = spe10_problem( model );
-    const auto checker =
-        geode::SimulationCheckerFactory::create( "geos", problem, model );
-    const auto report = checker->check();
+    const geode::BRepGeosSimulator simulator;
+    const auto report = simulator.check( model, problem );
     geode::OpenGeodeGeosciencesIOModelException::test(
         report.is_simulable() && report.simulator() == "GEOS",
         "[Test] SPE10 problem should be simulable by GEOS: ", report.string() );
     geode::PhysicalProblemBuilder builder{ problem };
     builder.add_source_term( { "missing", "water", 1. } );
+    const auto missing = simulator.check( model, problem );
     geode::OpenGeodeGeosciencesIOModelException::test(
-        checker->check().is_simulable(),
-        "[Test] Source term wells are only checked by the exporter" );
+        !missing.is_simulable()
+            && absl::StrContains( missing.string(), "missing" ),
+        "[Test] A source term well not given to the simulator should be "
+        "reported: ",
+        missing.string() );
     auto flow = std::make_shared< geode::MultiphaseFlow >();
     flow->set_fluid( std::make_shared< TestFluid >(
         std::vector< geode::PHASE >{
@@ -869,7 +876,7 @@ void test_registered_checker()
         std::vector< geode::FluidComponent >{
             { "oil", 0.1 }, { "gas", 0.01 }, { "water", 0.018 } } ) );
     builder.set_flow( flow );
-    const auto unsupported = checker->check();
+    const auto unsupported = simulator.check( model, problem );
     const auto simulator_issues =
         unsupported.issues( geode::SIMULATION_CHECK_STAGE::simulator );
     geode::OpenGeodeGeosciencesIOModelException::test(
@@ -889,9 +896,7 @@ void test_registered_checker()
         geode::load_brep( no_gas_model_filename ), no_gas_model_filename );
     add_spe10_boundary_conditions( no_gas_model );
     const auto no_gas_problem = spe10_problem( no_gas_model );
-    const auto no_gas = geode::SimulationCheckerFactory::create(
-        "geos", no_gas_problem, no_gas_model )
-                            ->check();
+    const auto no_gas = simulator.check( no_gas_model, no_gas_problem );
     const auto property_issues =
         no_gas.issues( geode::SIMULATION_CHECK_STAGE::properties );
     geode::OpenGeodeGeosciencesIOModelException::test(
@@ -931,10 +936,8 @@ void test_structural_model_regions()
     bool has_thrown{ false };
     try
     {
-        geode::StructuralModelGeosExporter exporter(
-            model, "structural_model_failure" );
-        exporter.set_physical_problem( problem );
-        exporter.run();
+        geode::StructuralModelGeosSimulator{}.write_inputs(
+            model, problem, "structural_model_failure" );
     }
     catch( const geode::OpenGeodeException& exception )
     {
@@ -953,10 +956,8 @@ void test_structural_model_regions()
     unit_material.regions = { unit_id };
     geode::PhysicalProblemBuilder{ problem }.set_material(
         unit_material_id, unit_material );
-    geode::StructuralModelGeosExporter exporter(
-        model, "structural_model_regions" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::StructuralModelGeosSimulator{}.write_inputs(
+        model, problem, "structural_model_regions" );
     const auto deck = read_file(
         "structural_model_regions/structural_model_regions_simulation.xml" );
     geode::OpenGeodeGeosciencesIOModelException::test(
@@ -1049,9 +1050,7 @@ void test_gravity()
     auto model = elastic_cube();
     add_roller_displacements( model, true );
     const auto problem = mechanics_problem( model );
-    geode::BRepGeosExporter exporter( model, "gravity" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs( model, problem, "gravity" );
     const auto deck = read_file( "gravity/gravity_simulation.xml" );
     check_deck_patterns( deck,
         { "<SolidMechanicsLagrangianFEM", "name=\"mechanics\"",
@@ -1073,56 +1072,6 @@ void test_gravity()
             !absl::StrContains( deck, flow_pattern ),
             "[Test] Gravity deck should not contain ", flow_pattern );
     }
-}
-
-// Warning whose subject is the given one and whose message contains the text
-bool has_warning( const geode::SimulationReport& report,
-    std::string_view subject,
-    std::string_view text )
-{
-    return absl::c_any_of( report.issues(),
-        [&subject, &text]( const geode::SimulationIssue& issue ) {
-            return !issue.is_error() && issue.subject == subject
-                   && absl::StrContains( issue.message, text );
-        } );
-}
-
-// GEOS has no heat source: points given to the exporter are ignored
-void test_ignored_heat_source_points()
-{
-    auto model = elastic_cube();
-    add_roller_displacements( model, true );
-    const auto problem = mechanics_problem( model );
-    const auto report = geode::internal::GeosSimulationChecker{
-        problem, model, geode::internal::GeosExportData{ {}, {}, { "probe" } }
-    }.check();
-    geode::OpenGeodeGeosciencesIOModelException::test(
-        report.is_simulable()
-            && has_warning( report, "Heat source points \"probe\"",
-                "no heat source of the problem has this name" ),
-        "[Test] Points given to a problem without heat source are ignored: ",
-        report.string() );
-    const auto registered =
-        geode::SimulationCheckerFactory::create( "geos", problem, model )
-            ->check();
-    geode::OpenGeodeGeosciencesIOModelException::test(
-        registered.nb_warnings() == 0,
-        "[Test] Heat source points are only checked by the exporter: ",
-        registered.string() );
-    auto with_source = mechanics_problem( model );
-    geode::PhysicalProblemBuilder{ with_source }.add_heat_source(
-        { "canister", ( *model.blocks().begin() ).id(), {}, { 1. } } );
-    const auto refused = geode::internal::GeosSimulationChecker{
-        with_source, model,
-        geode::internal::GeosExportData{ {}, {}, { "canister" } }
-    }.check();
-    geode::OpenGeodeGeosciencesIOModelException::test(
-        !refused.is_simulable()
-            && has_warning( refused, "Heat source \"canister\"",
-                "the points given to the exporter under its name are "
-                "ignored" ),
-        "[Test] Points given to a Block heat source are ignored: ",
-        refused.string() );
 }
 
 void test_tractions()
@@ -1161,9 +1110,7 @@ void test_tractions()
     auto problem = mechanics_problem( model );
     geode::PhysicalProblemBuilder{ problem }.set_gravity(
         geode::Vector3D{ { 0., 0., 0. } } );
-    geode::BRepGeosExporter exporter( model, "tractions" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs( model, problem, "tractions" );
     const auto deck = read_file( "tractions/tractions_simulation.xml" );
     check_deck_patterns( deck,
         { "tractionType=\"normal\"", "scale=\"-1000000\"",
@@ -1239,9 +1186,7 @@ void test_initial_stress()
         geode::PHYSICAL_PROPERTY_NAME::initial_shear_stress,
         "initial_shear_stress", std::array< double, 3 >{ 0., 0., TRACTION } );
     const auto problem = mechanics_problem( model );
-    geode::BRepGeosExporter exporter( model, "initial_stress" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs( model, problem, "initial_stress" );
     check_deck_patterns(
         read_file( "initial_stress/initial_stress_simulation.xml" ),
         { "initial_stress_tensor }\"", "solid_stress }\"" }, "Initial stress" );
@@ -1282,9 +1227,7 @@ void test_layered_initial_stress()
         geode::PHYSICAL_PROPERTY_NAME::initial_stress,
         geode::Block3D::component_type_static(), attribute_id );
     const auto problem = mechanics_problem( model );
-    geode::BRepGeosExporter exporter( model, "layered_stress" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs( model, problem, "layered_stress" );
     const auto tensors = read_vtu_tensors(
         "layered_stress/layered_stress.vtu", "initial_stress_tensor" );
     for( const auto& tensor : expected )
@@ -1325,9 +1268,8 @@ void test_layered_bulk_modulus()
         geode::PHYSICAL_PROPERTY_NAME::bulk_modulus,
         geode::Block3D::component_type_static(), attribute_id );
     const auto problem = mechanics_problem( model );
-    geode::BRepGeosExporter exporter( model, "layered_bulk_modulus" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs(
+        model, problem, "layered_bulk_modulus" );
     const auto exported = read_vtu_cell_values< double >(
         "layered_bulk_modulus/layered_bulk_modulus.vtu", "bulk_modulus" );
     for( const auto value : expected )
@@ -1358,9 +1300,8 @@ void test_tension_positive()
     builder.set_solid_mechanics(
         { geode::SOLID_MECHANICS_LAW::linear_elastic_isotropic,
             geode::STRESS_SIGN_CONVENTION::tension_positive } );
-    geode::BRepGeosExporter exporter( model, "tension_positive" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs(
+        model, problem, "tension_positive" );
     check_deck_patterns(
         read_file( "tension_positive/tension_positive_simulation.xml" ),
         { "tractionType=\"normal\"", "scale=\"-1000000\"" },
@@ -1380,9 +1321,7 @@ void test_shear_stress_only()
         geode::PHYSICAL_PROPERTY_NAME::initial_shear_stress,
         "initial_shear_stress", std::array< double, 3 >{ TRACTION, 0., 0. } );
     const auto problem = mechanics_problem( model );
-    geode::BRepGeosExporter exporter( model, "shear_stress" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs( model, problem, "shear_stress" );
     check_deck_patterns(
         read_file( "shear_stress/shear_stress_simulation.xml" ),
         { "solid_stress }\"" }, "Shear stress" );
@@ -1552,9 +1491,7 @@ void test_poromechanics()
 {
     const auto model = poroelastic_cube();
     const auto problem = poromechanics_problem( model );
-    geode::BRepGeosExporter exporter( model, "poromechanics" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs( model, problem, "poromechanics" );
     const auto deck = read_file( "poromechanics/poromechanics_simulation.xml" );
     check_deck_patterns( deck,
         { "<SinglePhasePoromechanics", "name=\"poromechanics\"",
@@ -1589,9 +1526,8 @@ void test_poromechanics_initial_stress()
     add_block_property( model, geode::PHYSICAL_PROPERTY_NAME::initial_stress,
         "initial_stress", KIRSCH_STRESS );
     const auto problem = poromechanics_problem( model );
-    geode::BRepGeosExporter exporter( model, "poro_initial_stress" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs(
+        model, problem, "poro_initial_stress" );
     // Total compressions plus b.p, in GEOS tension positive convention
     const auto shift = BIOT_COEFFICIENT * INITIAL_PRESSURE;
     check_tensor_exported(
@@ -1618,9 +1554,8 @@ void test_thermal_poromechanics()
     auto rock = poroelastic_material();
     rock.thermal = geode::RockThermalProperties{ 2e6, { 2.5, 2.5, 2.5 } };
     builder.set_material( problem.materials().begin()->first, rock );
-    geode::BRepGeosExporter exporter( model, "thermal_poromechanics" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs(
+        model, problem, "thermal_poromechanics" );
     // GEOS imports a VTU array once: the porosity reads a copy
     check_deck_patterns(
         read_file(
@@ -1657,9 +1592,8 @@ void test_multiphase_poromechanics()
     material.porosity = 0.2;
     material.permeability = std::array< double, 3 >{ 1e-13, 1e-13, 1e-13 };
     builder.set_material( problem.materials().begin()->first, material );
-    geode::BRepGeosExporter exporter( model, "multiphase_poromechanics" );
-    exporter.set_physical_problem( problem );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs(
+        model, problem, "multiphase_poromechanics" );
     const auto deck = read_file(
         "multiphase_poromechanics/multiphase_poromechanics_simulation.xml" );
     check_deck_patterns( deck,
@@ -1792,8 +1726,8 @@ void test_constant_block_properties()
     const std::array< double, 3 > porosities{ 0.1, 0.2, 0.3 };
     add_block_property< geode::ConstantAttribute, double >(
         model, geode::PHYSICAL_PROPERTY_NAME::porosity, "poro", porosities );
-    geode::BRepGeosExporter exporter( model, "constant_blocks" );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs(
+        model, block_properties_problem( true, false ), "constant_blocks" );
     const auto values = vtu_cell_values< double >(
         "constant_blocks/constant_blocks.vtu", "poro" );
     geode::OpenGeodeGeosciencesIOModelException::test(
@@ -1824,8 +1758,8 @@ void test_structural_model_block_without_unit()
         model.block( block_ids[0] ), unit );
     builder.add_block_in_stratigraphic_unit(
         model.block( block_ids[2] ), unit );
-    geode::StructuralModelGeosExporter exporter( model, "unit_regions" );
-    exporter.run();
+    geode::StructuralModelGeosSimulator{}.write_inputs(
+        model, single_phase_problem(), "unit_regions" );
     const auto regions = vtu_cell_values< geode::index_t >(
         "unit_regions/unit_regions.vtu", "attribute" );
     geode::OpenGeodeGeosciencesIOModelException::test(
@@ -1859,8 +1793,8 @@ void test_structural_model_block_in_two_units()
     {
         unit_ids.push_back( unit.id() );
     }
-    geode::StructuralModelGeosExporter exporter( model, "two_units" );
-    exporter.run();
+    geode::StructuralModelGeosSimulator{}.write_inputs(
+        model, single_phase_problem(), "two_units" );
     const auto regions = vtu_cell_values< geode::index_t >(
         "two_units/two_units.vtu", "attribute" );
     const auto first_region = unit_ids.front() == first_unit.id() ? 0u : 1u;
@@ -1907,15 +1841,16 @@ void test_well_perforation_boxes()
     static constexpr double BOX_TOLERANCE{ 1e-3 };
     const geode::Point3D origin{ { 512345.67, 6234567.89, -2000. } };
     auto model = tetrahedra_brep( 2, origin );
-    geode::BRepGeosExporter exporter( model, "large_coordinates" );
-    exporter.add_well_perforations(
-        *well_points( { origin + geode::Point3D{ { 2.2, 0.2, 0.2 } } } ),
-        "inside" );
+    const auto inside =
+        well_points( { origin + geode::Point3D{ { 2.2, 0.2, 0.2 } } } );
     // In the bounding box of the first tetrahedron but outside of it
-    exporter.add_well_perforations(
-        *well_points( { origin + geode::Point3D{ { 0.9, 0.9, 0.9 } } } ),
-        "outside" );
-    exporter.run();
+    const auto outside =
+        well_points( { origin + geode::Point3D{ { 0.9, 0.9, 0.9 } } } );
+    geode::BRepGeosSimulator simulator;
+    simulator.add_well_perforations( *inside, "inside" );
+    simulator.add_well_perforations( *outside, "outside" );
+    simulator.write_inputs(
+        model, single_phase_problem(), "large_coordinates" );
     const auto xml =
         read_file( "large_coordinates/large_coordinates_simulation.xml" );
     geode::OpenGeodeGeosciencesIOModelException::test(
@@ -1976,11 +1911,12 @@ void test_boundary_condition_scale_precision()
     add_boundary_condition< geode::ConstantAttribute >( model, surfaces,
         geode::PHYSICAL_PROPERTY_NAME::boundary_pressure, "pressure",
         pressure );
-    geode::BRepGeosExporter exporter( model, "scale_precision" );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs(
+        model, single_phase_problem(), "scale_precision" );
     const auto xml =
         read_file( "scale_precision/scale_precision_simulation.xml" );
-    const auto start = xml.find( "scale=\"" ) + 7;
+    const auto start =
+        xml.find( "scale=\"", xml.find( "name=\"boundaryPressure" ) ) + 7;
     const auto scale = std::stod( xml.substr( start ) );
     geode::OpenGeodeGeosciencesIOModelException::test( scale == pressure,
         "[Test] Boundary condition scale is not exact: ", scale );
@@ -2002,14 +1938,15 @@ void test_regular_grid_blocks()
     }
     try
     {
-        geode::BRepGeosExporter exporter( model, "regular_grid" );
-        exporter.run();
+        geode::BRepGeosSimulator{}.write_inputs(
+            model, single_phase_problem(), "regular_grid" );
     }
     catch( const geode::OpenGeodeException& exception )
     {
         geode::OpenGeodeGeosciencesIOModelException::test(
-            std::string_view{ exception.what() }.find( "[GeosExporter]" )
-                != std::string_view::npos,
+            absl::StrContains( exception.what(),
+                "all Blocks are RegularGrids, GEOS needs an unstructured "
+                "mesh" ),
             "[Test] Wrong exception for RegularGrid Blocks: ",
             exception.what() );
         return;
@@ -2039,8 +1976,8 @@ void test_property_names_clash()
     add_block_property< geode::VariableAttribute, double >( model,
         geode::PHYSICAL_PROPERTY_NAME::permeability, "attribute",
         permeabilities );
-    geode::BRepGeosExporter exporter( model, "names_clash" );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs(
+        model, block_properties_problem( true, true ), "names_clash" );
     const auto xml = read_file( "names_clash/names_clash_simulation.xml" );
     const auto vtu_names = xml_list( xml, "fieldsToImport" );
     const auto geos_names = xml_list( xml, "fieldNamesInGEOS" );
@@ -2052,7 +1989,7 @@ void test_property_names_clash()
         const auto values = vtu_cell_values< double >(
             "names_clash/names_clash.vtu", vtu_names[field] );
         const auto& expected =
-            geos_names[field] == "rockPorosity_referencePorosity"
+            absl::EndsWith( geos_names[field], "_referencePorosity" )
                 ? porosities
                 : permeabilities;
         geode::OpenGeodeGeosciencesIOModelException::test(
@@ -2065,8 +2002,8 @@ void test_property_names_clash()
 void check_nb_vtu_cells(
     const geode::BRep& model, std::string_view name, geode::index_t nb_cells )
 {
-    geode::BRepGeosExporter exporter( model, name );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs(
+        model, single_phase_problem(), name );
     const auto vtu = read_file( absl::StrCat( name, "/", name, ".vtu" ) );
     geode::OpenGeodeGeosciencesIOModelException::test(
         count_occurrences(
@@ -2099,25 +2036,26 @@ void test_run_twice()
     }
     add_boundary_condition< geode::ConstantAttribute >( model, surfaces,
         geode::PHYSICAL_PROPERTY_NAME::boundary_pressure, "pressure", 1e7 );
-    geode::BRepGeosExporter exporter( model, "run_twice" );
-    exporter.run();
-    exporter.run();
+    const auto problem = block_properties_problem( true, false );
+    const geode::BRepGeosSimulator simulator;
+    simulator.write_inputs( model, problem, "run_twice" );
+    simulator.write_inputs( model, problem, "run_twice" );
     const auto xml = read_file( "run_twice/run_twice_simulation.xml" );
     const auto vtu = read_file( "run_twice/run_twice.vtu" );
     geode::OpenGeodeGeosciencesIOModelException::test(
-        count_occurrences( xml, "objectPath=" ) == 1
+        count_occurrences( xml, "objectPath=\"faceManager\"" ) == 1
             && xml_list( xml, "fieldsToImport" ).size() == 1
             && count_occurrences( vtu, "NumberOfCells=\"3\"" ) == 1,
-        "[Test] Running the exporter twice should give the same files" );
+        "[Test] Writing the inputs twice should give the same files" );
 }
 
 void test_output_directories()
 {
     const auto model = tetrahedra_brep( 1, geode::Point3D{ { 0., 0., 0. } } );
-    geode::BRepGeosExporter trailing_exporter( model, "trailing_slash/" );
-    trailing_exporter.run();
-    geode::BRepGeosExporter nested_exporter( model, "nested/./directory" );
-    nested_exporter.run();
+    const auto problem = single_phase_problem();
+    const geode::BRepGeosSimulator simulator;
+    simulator.write_inputs( model, problem, "trailing_slash/" );
+    simulator.write_inputs( model, problem, "nested/./directory" );
     for( const auto& file : { "trailing_slash/trailing_slash_simulation.xml",
              "trailing_slash/trailing_slash.vtu",
              "nested/directory/directory_simulation.xml",
@@ -2186,8 +2124,8 @@ void test_boundary_table_face_centers()
         .polygon_attribute_manager()
         .find_attribute< geode::VariableAttribute, double >( attribute_id )
         ->set_value( 1, 2e7 );
-    geode::BRepGeosExporter exporter( model, "face_centers" );
-    exporter.run();
+    geode::BRepGeosSimulator{}.write_inputs(
+        model, single_phase_problem(), "face_centers" );
     const auto x_coordinates =
         read_table_values( absl::StrCat( "face_centers/boundary_tables/surface",
             model.nb_blocks(), "_xlin.geos" ) );
@@ -2220,13 +2158,15 @@ void test_property_missing_on_block()
     geode::BRepBuilder{ model }.set_physical_property(
         geode::PHYSICAL_PROPERTY_NAME::porosity,
         geode::Block3D::component_type_static(), attribute_id );
-    geode::BRepGeosExporter exporter( model, "missing_property" );
-    exporter.run();
-    const auto xml =
-        read_file( "missing_property/missing_property_simulation.xml" );
+    const auto report = geode::BRepGeosSimulator{}.check(
+        model, block_properties_problem( true, false ) );
     geode::OpenGeodeGeosciencesIOModelException::test(
-        count_occurrences( xml, "fieldsToImport" ) == 0,
-        "[Test] A property missing on a Block should not be exported" );
+        absl::c_any_of( report.issues(),
+            []( const geode::SimulationIssue& issue ) {
+                return issue.is_error() && issue.subject == "porosity";
+            } ),
+        "[Test] A property missing on a Block should be refused: ",
+        report.string() );
 }
 
 void test_names_in_geos_lists()
@@ -2236,24 +2176,24 @@ void test_names_in_geos_lists()
     add_block_property< geode::ConstantAttribute, double >( model,
         geode::PHYSICAL_PROPERTY_NAME::porosity, "rock {poro, eff}",
         porosities );
-    geode::BRepGeosExporter exporter( model, "list_names" );
+    const auto well = well_points( { geode::Point3D{ { 0.1, 0.1, 0.1 } } } );
+    geode::BRepGeosSimulator simulator;
     try
     {
-        exporter.add_well_perforations(
-            *well_points( { geode::Point3D{ { 0.1, 0.1, 0.1 } } } ),
-            "well, 1" );
+        simulator.add_well_perforations( *well, "well, 1" );
         geode::OpenGeodeGeosciencesIOModelException::test(
             false, "[Test] A well name with a comma should be rejected" );
     }
     catch( const geode::OpenGeodeException& exception )
     {
         geode::OpenGeodeGeosciencesIOModelException::test(
-            std::string_view{ exception.what() }.find( "[GeosExporter]" )
+            std::string_view{ exception.what() }.find( "[GeosSimulator]" )
                 != std::string_view::npos,
             "[Test] Wrong exception for a well name with a comma: ",
             exception.what() );
     }
-    exporter.run();
+    simulator.write_inputs(
+        model, block_properties_problem( true, false ), "list_names" );
     const auto xml = read_file( "list_names/list_names_simulation.xml" );
     const auto fields = xml_list( xml, "fieldsToImport" );
     geode::OpenGeodeGeosciencesIOModelException::test(
@@ -2274,12 +2214,13 @@ void test_source_well_outside_model()
         geode::load_one( geode::load_brep( model_filename ), model_filename );
     add_spe10_reference_boundary_conditions( model );
     const auto problem = spe10_reference_problem( model );
-    geode::BRepGeosExporter exporter( model, "source_outside" );
-    exporter.set_physical_problem( problem );
     // The source term well has no perforation inside the model
-    add_vertical_well( exporter, "source", -1000., -1000. );
-    add_vertical_well( exporter, "sink1", 3.048, 1.524 );
-    exporter.run();
+    const auto source = vertical_well( -1000., -1000. );
+    const auto sink = vertical_well( 3.048, 1.524 );
+    geode::BRepGeosSimulator simulator;
+    simulator.add_well_perforations( *source, "source" );
+    simulator.add_well_perforations( *sink, "sink1" );
+    simulator.write_inputs( model, problem, "source_outside" );
     const auto deck =
         read_file( "source_outside/source_outside_simulation.xml" );
     geode::OpenGeodeGeosciencesIOModelException::test(
@@ -2288,6 +2229,173 @@ void test_source_well_outside_model()
             && count_occurrences( deck, "<Box" ) == 1,
         "[Test] The source term of a well outside the model should be "
         "skipped" );
+}
+
+geode::BRep picasso_with_boundary_pressure()
+{
+    const auto model_filename =
+        absl::StrCat( geode::DATA_PATH, "picasso.og_brep" );
+    auto model =
+        geode::load_one( geode::load_brep( model_filename ), model_filename );
+    add_boundary_condition< geode::ConstantAttribute >( model,
+        east_surfaces( model ),
+        geode::PHYSICAL_PROPERTY_NAME::boundary_pressure, "pressure", 1e7 );
+    return model;
+}
+
+void test_geos_simulator()
+{
+    const auto model = picasso_with_boundary_pressure();
+    const auto problem = single_phase_problem();
+    const geode::BRepGeosSimulator simulator;
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        absl::c_linear_search(
+            simulator.supported_simulations(), "single_phase_flow" ),
+        "[Test] The GEOS simulator should support single_phase_flow" );
+    const auto report = simulator.check( model, problem );
+    geode::OpenGeodeGeosciencesIOModelException::test( report.is_simulable(),
+        "[Test] Picasso single-phase should be simulable by GEOS: ",
+        report.string() );
+    std::filesystem::remove_all( "geos_simulator" );
+    simulator.write_inputs( model, problem, "geos_simulator/./picasso_geos/" );
+    for( const auto* file : { "geos_simulator/picasso_geos/"
+                              "picasso_geos_simulation.xml",
+             "geos_simulator/picasso_geos/picasso_geos.vtu" } )
+    {
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            std::filesystem::exists( file ), "[Test] Missing file ", file );
+    }
+    const auto deck =
+        read_file( "geos_simulator/picasso_geos/picasso_geos_simulation.xml" );
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        absl::StrContains( deck, "<SinglePhaseFVM" ),
+        "[Test] The GEOS simulator should write the problem deck" );
+}
+
+void test_geos_simulator_structural_model()
+{
+    const auto model_filename = absl::StrCat(
+        geode::DATA_PATH, "grid_geos_with_physical_properties.og_brep" );
+    geode::StructuralModel model{ geode::load_one(
+        geode::load_brep( model_filename ), model_filename ) };
+    add_spe10_boundary_conditions( model );
+    add_spe10_gas_fraction( model );
+    geode::StructuralModelBuilder model_builder{ model };
+    const auto& unit_id = model_builder.add_stratigraphic_unit();
+    const auto& unit = model.stratigraphic_unit( unit_id );
+    const auto& unit_block = *model.blocks().begin();
+    model_builder.add_block_in_stratigraphic_unit( unit_block, unit );
+    auto problem = spe10_problem( model );
+    auto unit_material = spe10_material( "unit", 1e-10 );
+    unit_material.regions = { unit_block.id() };
+    const auto unit_material_id =
+        geode::PhysicalProblemBuilder{ problem }.add_material( unit_material );
+    const geode::StructuralModelGeosSimulator simulator;
+    const auto refused = simulator.check( model, problem );
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        !refused.is_simulable()
+            && absl::StrContains( refused.string(), "instead of its Blocks" ),
+        "[Test] A material on a Block merged in a StratigraphicUnit region "
+        "should be reported: ",
+        refused.string() );
+    std::filesystem::remove_all( "geos_simulator_merged" );
+    bool has_thrown{ false };
+    try
+    {
+        simulator.write_inputs( model, problem, "geos_simulator_merged" );
+    }
+    catch( const geode::OpenGeodeException& exception )
+    {
+        has_thrown =
+            absl::StrContains( exception.what(), "instead of its Blocks" );
+    }
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        has_thrown && !std::filesystem::exists( "geos_simulator_merged" ),
+        "[Test] A refused StructuralModel problem should not be written" );
+
+    unit_material.regions = { unit_id };
+    geode::PhysicalProblemBuilder{ problem }.set_material(
+        unit_material_id, unit_material );
+    const auto accepted = simulator.check( model, problem );
+    geode::OpenGeodeGeosciencesIOModelException::test( accepted.is_simulable(),
+        "[Test] A material on the StratigraphicUnit should be simulable: ",
+        accepted.string() );
+}
+
+void test_geos_simulator_refused()
+{
+    const auto model = picasso_with_boundary_pressure();
+    auto problem = single_phase_problem();
+    geode::PhysicalProblemBuilder{ problem }.add_source_term(
+        { "W1", "water", 1. } );
+    geode::BRepGeosSimulator simulator;
+    const auto report = simulator.check( model, problem );
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        !report.is_simulable()
+            && absl::StrContains(
+                report.string(), "Source term on well \"W1\"" ),
+        "[Test] A source term on a well not given should be an error: ",
+        report.string() );
+    std::filesystem::remove_all( "geos_refused" );
+    bool has_thrown{ false };
+    try
+    {
+        simulator.write_inputs( model, problem, "geos_refused" );
+    }
+    catch( const geode::OpenGeodeException& exception )
+    {
+        has_thrown = exception.type() == geode::OpenGeodeException::TYPE::data
+                     && absl::StrContains( exception.what(),
+                         "[GeosSimulator] Cannot write the GEOS simulation "
+                         "deck." )
+                     && absl::StrContains( exception.what(), "W1" );
+    }
+    geode::OpenGeodeGeosciencesIOModelException::test( has_thrown,
+        "[Test] write_inputs should throw a data error with the report" );
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        !std::filesystem::exists( "geos_refused" ),
+        "[Test] A refused problem should create no directory" );
+
+    const auto perforations =
+        well_points( { geode::Point3D{ { 1., 1., 1. } } } );
+    simulator.add_well_perforations( *perforations, "W1" );
+    const auto accepted = simulator.check( model, problem );
+    geode::OpenGeodeGeosciencesIOModelException::test( accepted.is_simulable(),
+        "[Test] A source term on a given well should be simulable: ",
+        accepted.string() );
+}
+
+void check_refused_well_name( geode::BRepGeosSimulator& simulator,
+    const geode::PointSet3D& points,
+    std::string_view name )
+{
+    bool has_thrown{ false };
+    try
+    {
+        simulator.add_well_perforations( points, name );
+    }
+    catch( const geode::OpenGeodeException& exception )
+    {
+        has_thrown =
+            exception.type() == geode::OpenGeodeException::TYPE::data
+            && absl::StrContains( exception.what(), "[GeosSimulator]" );
+    }
+    geode::OpenGeodeGeosciencesIOModelException::test(
+        has_thrown, "[Test] Well name \"", name, "\" should be refused" );
+}
+
+void test_geos_simulator_well_names()
+{
+    const auto perforations =
+        well_points( { geode::Point3D{ { 1., 1., 1. } } } );
+    geode::BRepGeosSimulator simulator;
+    check_refused_well_name( simulator, *perforations, "" );
+    simulator.add_well_perforations( *perforations, "W1" );
+    check_refused_well_name( simulator, *perforations, "W1" );
+    check_refused_well_name( simulator, *perforations, "well 1" );
+    check_refused_well_name( simulator, *perforations, "well,1" );
+    check_refused_well_name( simulator, *perforations, "well{1}" );
+    simulator.add_well_perforations( *perforations, "W2" );
 }
 
 int main()
@@ -2309,16 +2417,14 @@ int main()
         test_property_missing_on_block();
         test_names_in_geos_lists();
         test_source_well_outside_model();
-        test_picasso();
         test_uniform_variable_boundary_condition();
         test_variable_boundary_condition();
         test_spe10_reference();
         test_toy_model_thermal();
         test_geos_rules();
-        test_registered_checker();
+        test_geos_simulator_check();
         test_structural_model_regions();
         test_gravity();
-        test_ignored_heat_source_points();
         test_tractions();
         test_initial_stress();
         test_shear_stress_only();
@@ -2331,6 +2437,10 @@ int main()
         test_thermal_poromechanics();
         test_multiphase_poromechanics();
         test_poromechanics_failures();
+        test_geos_simulator();
+        test_geos_simulator_structural_model();
+        test_geos_simulator_refused();
+        test_geos_simulator_well_names();
         geode::Logger::info( "TEST SUCCESS" );
 
         return 0;

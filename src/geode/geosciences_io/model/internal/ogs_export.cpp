@@ -79,15 +79,13 @@
 
 namespace
 {
-    // Surface properties exported as boundary meshes: boundary_pressure and
-    // boundary_water_fraction without problem, the ones of the primary
-    // variables of the process otherwise
+    constexpr std::string_view OGS_CONTEXT{ "[OgsSimulator]" };
+
+    // Surface properties exported as boundary meshes: the ones of the primary
+    // variables of the process
     absl::InlinedVector< geode::PHYSICAL_PROPERTY_NAME, 2 >
-        ogs_boundary_properties( const geode::PhysicalProblem* problem )
+        ogs_boundary_properties( geode::internal::OGS_PROCESS process )
     {
-        const auto process = problem == nullptr
-                                 ? std::nullopt
-                                 : geode::internal::ogs_process( *problem );
         if( process == geode::internal::OGS_PROCESS::small_deformation )
         {
             return {};
@@ -95,13 +93,12 @@ namespace
         absl::InlinedVector< geode::PHYSICAL_PROPERTY_NAME, 2 > properties{
             geode::PHYSICAL_PROPERTY_NAME::boundary_pressure
         };
-        if( problem == nullptr
-            || process == geode::internal::OGS_PROCESS::two_phase_flow_pp )
+        if( process == geode::internal::OGS_PROCESS::two_phase_flow_pp )
         {
             properties.push_back(
                 geode::PHYSICAL_PROPERTY_NAME::boundary_water_fraction );
         }
-        if( process && geode::internal::has_temperature( process.value() ) )
+        if( geode::internal::has_temperature( process ) )
         {
             properties.push_back(
                 geode::PHYSICAL_PROPERTY_NAME::boundary_temperature );
@@ -185,7 +182,7 @@ namespace
             geode::OpenGeodeGeosciencesIOModelException::check_exception(
                 !polyhedra.empty(), nullptr,
                 geode::OpenGeodeException::TYPE::internal,
-                "[OgsExporter] No bulk cell owns polygon ", polygon,
+                "[OgsSimulator] No bulk cell owns polygon ", polygon,
                 " of Surface ", surface.id().string() );
             const auto owner = polyhedra.front().polyhedron_id;
             if( outward_ && !points_outward( facet_vertices, owner ) )
@@ -385,7 +382,7 @@ namespace
             geode::OpenGeodeGeosciencesIOModelException::check_exception(
                 hybrid.has_value(), nullptr,
                 geode::OpenGeodeException::TYPE::internal,
-                "[OgsExporter] Cannot convert RegularGrid Block ",
+                "[OgsSimulator] Cannot convert RegularGrid Block ",
                 block.id().string(), " into a HybridSolid" );
             const auto nb_vertices = grid.nb_vertices();
             builder.update_block_mesh( block, std::move( hybrid.value() ) );
@@ -614,12 +611,33 @@ namespace
 
 namespace geode::internal
 {
+    namespace
+    {
+        // One region per Block. A StratigraphicUnit maps to its Blocks.
+        SimulationRegions ogs_simulator_regions( const BRep& model )
+        {
+            auto regions = brep_block_regions( model );
+            add_block_collection_regions( model, regions );
+            return regions;
+        }
+
+        SimulationRegions ogs_simulator_regions( const StructuralModel& model )
+        {
+            auto regions = structural_model_block_regions( model );
+            add_block_collection_regions( model, regions );
+            return regions;
+        }
+    } // namespace
+
     template < typename Model >
     OgsExporterImpl< Model >::OgsExporterImpl( std::string_view files_directory,
         const Model& model,
-        std::string_view context )
-        : SimulationExporterImpl< Model >( files_directory, model, context ),
-          context_{ to_string( context ) }
+        const PhysicalProblem& problem,
+        const OgsExportData& export_data )
+        : SimulationExporterImpl< Model >(
+              files_directory, model, problem, OGS_CONTEXT ),
+          export_data_( export_data ),
+          regions_{ ogs_simulator_regions( model ) }
     {
     }
 
@@ -627,25 +645,15 @@ namespace geode::internal
     OgsExporterImpl< Model >::~OgsExporterImpl() = default;
 
     template < typename Model >
-    void OgsExporterImpl< Model >::check_well_name(
-        std::string_view name ) const
+    void OgsExporterImpl< Model >::run()
     {
-        OpenGeodeGeosciencesIOModelException::check_exception(
-            ogs_naming().is_valid_name( name ), nullptr,
-            OpenGeodeException::TYPE::data, context_, " Well name \"", name,
-            "\" must only contain letters, digits, '_' and '-': it is part "
-            "of an OGS file name." );
+        prepare_export();
+        write_files();
     }
 
     template < typename Model >
     void OgsExporterImpl< Model >::prepare_export()
     {
-        clear_export();
-        regions_ = create_region_definitions( this->model() );
-        if( this->problem() != nullptr )
-        {
-            check_problem();
-        }
         Cancellation::check();
         build_bulk();
         Cancellation::check();
@@ -658,64 +666,17 @@ namespace geode::internal
         build_boundary_meshes();
         Cancellation::check();
         build_well_meshes();
-        if( this->problem() != nullptr )
-        {
-            Cancellation::check();
-            build_heat_source_meshes();
-            Cancellation::check();
-            compute_initial_values();
-        }
-    }
-
-    template < typename Model >
-    void OgsExporterImpl< Model >::clear_export()
-    {
-        regions_ = SimulationRegions{};
-        solid_.reset();
-        grid_model_.reset();
-        hybrid_.reset();
-        material_ids_.clear();
-        porosity_.reset();
-        permeability_.reset();
-        storage_.reset();
-        cell_pressures_.clear();
-        initial_pressure_ = OgsInitialValue{};
-        initial_capillary_pressure_ = OgsInitialValue{};
-        initial_temperature_ = OgsInitialValue{};
-        mechanics_ = OgsMechanicsValues{};
-        initial_stress_.reset();
-        cell_arrays_.clear();
-        surfaces_.clear();
-        surface_indices_.clear();
-        boundary_meshes_.clear();
-        well_meshes_.clear();
-        heat_source_meshes_.clear();
-    }
-
-    template < typename Model >
-    void OgsExporterImpl< Model >::check_problem() const
-    {
-        const auto report = OgsSimulationChecker{
-            *this->problem(), this->model(),
-            OgsExportData{
-                { this->well_names().begin(), this->well_names().end() },
-                { this->heat_source_names().begin(),
-                    this->heat_source_names().end() } }
-        }.check();
-        OpenGeodeGeosciencesIOModelException::check_exception(
-            report.is_simulable(), nullptr, OpenGeodeException::TYPE::data,
-            context_, " Cannot write the OGS project.\n", report.string() );
-        for( const auto& issue : report.issues() )
-        {
-            Logger::warning( context_, " ", issue.string() );
-        }
+        Cancellation::check();
+        build_heat_source_meshes();
+        Cancellation::check();
+        compute_initial_values();
     }
 
     template < typename Model >
     void OgsExporterImpl< Model >::build_bulk()
     {
         grid_model_ = ogs_grid_model( this->model() );
-        solid_.emplace( solid_model(), regions_, context_ );
+        solid_.emplace( solid_model(), regions_, OGS_CONTEXT );
         const auto& mesh = solid_->mesh();
         if( dynamic_cast< const TetrahedralSolid3D* >( &mesh ) != nullptr
             || dynamic_cast< const HybridSolid3D* >( &mesh ) != nullptr )
@@ -725,7 +686,7 @@ namespace geode::internal
         auto hybrid = convert_solid_mesh_into_hybrid_solid( mesh );
         OpenGeodeGeosciencesIOModelException::check_exception(
             hybrid.has_value(), nullptr, OpenGeodeException::TYPE::data,
-            context_,
+            OGS_CONTEXT,
             " OGS only reads tetrahedra, hexahedra, prisms and pyramids: the "
             "model Blocks have other polyhedra." );
         hybrid_ = std::move( hybrid.value() );
@@ -772,54 +733,38 @@ namespace geode::internal
     {
         const auto nb_cells = bulk().nb_polyhedra();
         material_ids_.resize( nb_cells );
-        if( this->problem() != nullptr )
-        {
-            materials_ = ordered_materials( *this->problem() );
-        }
+        materials_ = ordered_materials( this->problem() );
         // Materials are ignored without flow: a single medium
         if( process() == OGS_PROCESS::small_deformation )
         {
             absl::c_fill( material_ids_, 0 );
             return;
         }
-        if( this->problem() == nullptr )
-        {
-            for( const auto cell : Range{ nb_cells } )
-            {
-                material_ids_[cell] =
-                    static_cast< std::int32_t >( solid_->region( cell ) );
-            }
-            return;
-        }
         const auto assignment = assign_region_materials(
-            *this->problem(), this->model(), regions_, "OGS" );
+            this->problem(), this->model(), regions_, "OGS" );
         for( const auto cell : Range{ nb_cells } )
         {
             const auto& material =
                 assignment.region_items.at( solid_->region( cell ) );
             OpenGeodeGeosciencesIOModelException::check_exception(
                 material.has_value(), nullptr, OpenGeodeException::TYPE::data,
-                context_, " Cell ", cell, " has no material." );
+                OGS_CONTEXT, " Cell ", cell, " has no material." );
             material_ids_[cell] =
                 static_cast< std::int32_t >( material.value() );
         }
     }
 
     template < typename Model >
-    std::optional< OGS_PROCESS > OgsExporterImpl< Model >::process() const
+    OGS_PROCESS OgsExporterImpl< Model >::process() const
     {
-        if( this->problem() == nullptr )
-        {
-            return std::nullopt;
-        }
-        return ogs_process( *this->problem() );
+        return ogs_process( this->problem() ).value();
     }
 
     template < typename Model >
     void OgsExporterImpl< Model >::transfer_cell_properties()
     {
         const auto ogs_process = process();
-        if( ogs_process && has_displacement( ogs_process.value() ) )
+        if( has_displacement( ogs_process ) )
         {
             transfer_mechanics_properties();
         }
@@ -842,7 +787,7 @@ namespace geode::internal
         {
             OpenGeodeGeosciencesIOModelException::check_exception(
                 absl::c_all_of( permeability_.value(), is_isotropic ), nullptr,
-                OpenGeodeException::TYPE::data, context_,
+                OpenGeodeException::TYPE::data, OGS_CONTEXT,
                 " OGS two-phase flow needs an isotropic permeability: the "
                 "model permeability differs along x, y and z." );
         }
@@ -892,7 +837,7 @@ namespace geode::internal
     template < typename Model >
     void OgsExporterImpl< Model >::transfer_mechanics_properties()
     {
-        const auto ogs_process = process().value();
+        const auto ogs_process = process();
         const auto bulk_moduli =
             property_cell_values( PHYSICAL_PROPERTY_NAME::bulk_modulus );
         const auto shear_moduli =
@@ -989,7 +934,7 @@ namespace geode::internal
         auto tensor =
             manager.template find_attribute< VariableAttribute, StressTensor >(
                 tensor_id );
-        const auto factor = stress_factor( *this->problem(), true );
+        const auto factor = stress_factor( this->problem(), true );
         for( const auto& [property, first_component] : stress_properties )
         {
             if( model.has_physical_property( property ) )
@@ -1012,13 +957,13 @@ namespace geode::internal
     template < typename Model >
     void OgsExporterImpl< Model >::compute_initial_values()
     {
-        const auto& problem = *this->problem();
+        const auto& problem = this->problem();
         if( process() == OGS_PROCESS::small_deformation )
         {
             return;
         }
         // Only LIQUID_FLOW and HT read a storage
-        if( porosity_ && !has_displacement( process().value() ) )
+        if( porosity_ && !has_displacement( process() ) )
         {
             storage_.emplace();
             for( const auto cell : Indices{ porosity_.value() } )
@@ -1031,7 +976,7 @@ namespace geode::internal
         const auto assignment = assign_region_initial_conditions(
             problem, this->model(), regions_, "OGS" );
         const auto conditions = ordered_initial_conditions( problem );
-        const auto is_thermal = has_temperature( process().value() );
+        const auto is_thermal = has_temperature( process() );
         std::vector< index_t > cell_conditions;
         cell_conditions.reserve( bulk().nb_polyhedra() );
         std::vector< double > cell_temperatures;
@@ -1042,7 +987,7 @@ namespace geode::internal
                 assignment.region_items.at( solid_->region( cell ) );
             OpenGeodeGeosciencesIOModelException::check_exception(
                 condition_id.has_value(), nullptr,
-                OpenGeodeException::TYPE::data, context_, " Cell ", cell,
+                OpenGeodeException::TYPE::data, OGS_CONTEXT, " Cell ", cell,
                 " has no initial condition." );
             const auto& condition =
                 dynamic_cast< const UniformInitialCondition& >(
@@ -1052,7 +997,7 @@ namespace geode::internal
             if( is_thermal )
             {
                 cell_temperatures.push_back(
-                    ogs_cell_temperature( condition, cell, context_ ) );
+                    ogs_cell_temperature( condition, cell, OGS_CONTEXT ) );
             }
         }
         initial_pressure_ =
@@ -1074,7 +1019,7 @@ namespace geode::internal
     {
         const auto cell = cell_fraction.cell;
         const auto water_fraction = cell_fraction.water_fraction;
-        const auto& problem = *this->problem();
+        const auto& problem = this->problem();
         const auto& fluid =
             dynamic_cast< const DeadOilFluid& >( problem.fluid() );
         std::vector< double > composition( fluid.components().size(), 0. );
@@ -1094,7 +1039,7 @@ namespace geode::internal
     void OgsExporterImpl< Model >::compute_two_phase_values(
         absl::Span< const index_t > cell_conditions )
     {
-        const auto& problem = *this->problem();
+        const auto& problem = this->problem();
         const auto& fluid =
             dynamic_cast< const DeadOilFluid& >( problem.fluid() );
         const auto water = phase_component( fluid, PHASE::water ).value();
@@ -1211,9 +1156,7 @@ namespace geode::internal
     template < typename Model >
     bool OgsExporterImpl< Model >::is_two_phase() const
     {
-        return this->problem() != nullptr
-               && ogs_process( *this->problem() )
-                      == OGS_PROCESS::two_phase_flow_pp;
+        return process() == OGS_PROCESS::two_phase_flow_pp;
     }
 
     template < typename Model >
@@ -1231,12 +1174,12 @@ namespace geode::internal
             surface_indices_.emplace( surface.id(), surfaces_.size() );
             surfaces_.emplace_back( surface );
         }
-        for( const auto property : ogs_boundary_properties( this->problem() ) )
+        for( const auto property : ogs_boundary_properties( process() ) )
         {
             build_boundary_meshes( property );
         }
         const auto ogs_process = process();
-        if( ogs_process && has_displacement( ogs_process.value() ) )
+        if( has_displacement( ogs_process ) )
         {
             build_mechanics_boundary_meshes();
         }
@@ -1283,7 +1226,7 @@ namespace geode::internal
     {
         const auto property = PHYSICAL_PROPERTY_NAME::boundary_displacement;
         for( const auto& [axis_value, surface_ids] :
-            ogs_displacement_groups( surfaces_, attribute_id, context_ ) )
+            ogs_displacement_groups( surfaces_, attribute_id, OGS_CONTEXT ) )
         {
             OgsBoundaryMeshBuilder builder{ solid_model(), bulk(),
                 solid_->mappings() };
@@ -1301,7 +1244,7 @@ namespace geode::internal
         const auto& model = solid_model();
         const auto property = PHYSICAL_PROPERTY_NAME::boundary_traction;
         const auto groups = group_surface_values< std::array< double, 3 > >(
-            model, surface_indices_, attribute_id, context_ );
+            model, surface_indices_, attribute_id, OGS_CONTEXT );
         // One mesh per axis of a non-zero uniform component
         for( const auto& [traction, surface_ids] : groups.uniform_regions )
         {
@@ -1356,9 +1299,9 @@ namespace geode::internal
     {
         const auto& model = solid_model();
         const auto property = PHYSICAL_PROPERTY_NAME::boundary_normal_traction;
-        const auto factor = stress_factor( *this->problem(), true );
+        const auto factor = stress_factor( this->problem(), true );
         auto groups = group_surface_values< double >(
-            model, surface_indices_, attribute_id, context_ );
+            model, surface_indices_, attribute_id, OGS_CONTEXT );
         for( const auto& [value, surface_ids] : groups.uniform_regions )
         {
             OgsBoundaryMeshBuilder builder{ model, bulk(), solid_->mappings() };
@@ -1401,7 +1344,7 @@ namespace geode::internal
             return;
         }
         const auto groups = group_surface_values< double >(
-            model, surface_indices_, info.attribute_id, context_ );
+            model, surface_indices_, info.attribute_id, OGS_CONTEXT );
         for( const auto& [value, surface_ids] : groups.uniform_regions )
         {
             OgsBoundaryMeshBuilder builder{ model, bulk(), solid_->mappings() };
@@ -1433,7 +1376,7 @@ namespace geode::internal
         const auto property_name = physical_property_string( property );
         if( nb_skipped_polygons != 0 )
         {
-            Logger::warning( context_, " ", nb_skipped_polygons,
+            Logger::warning( OGS_CONTEXT, " ", nb_skipped_polygons,
                 " polygons with ", property_name,
                 " are not on a Block polyhedron facet, they are not "
                 "exported." );
@@ -1450,17 +1393,17 @@ namespace geode::internal
     template < typename Model >
     void OgsExporterImpl< Model >::build_well_meshes()
     {
-        if( this->well_perforations().empty() )
+        if( export_data_.well_perforations.empty() )
         {
             return;
         }
         const auto aabb = create_aabb_tree( bulk() );
-        for( const auto well_id : Indices{ this->well_perforations() } )
+        for( const auto well_id : Indices{ export_data_.well_perforations } )
         {
             auto well_mesh = build_well_mesh( well_id, aabb );
             if( well_mesh.mesh.points.empty() )
             {
-                Logger::warning( context_, " No perforation of well ",
+                Logger::warning( OGS_CONTEXT, " No perforation of well ",
                     well_mesh.name,
                     " is inside the model, no well mesh is exported." );
                 continue;
@@ -1473,10 +1416,9 @@ namespace geode::internal
     OgsWellMesh OgsExporterImpl< Model >::build_well_mesh(
         index_t well_id, const AABBTree3D& aabb ) const
     {
-        const auto names = this->well_names();
-        const auto& name = names[well_id];
+        const auto& name = export_data_.well_names[well_id];
         return { name, absl::StrCat( this->prefix(), "_well_", name ),
-            point_vertices( *this->well_perforations()[well_id], aabb,
+            point_vertices( *export_data_.well_perforations[well_id], aabb,
                 { "Perforation", absl::StrCat( "well ", name ) } ) };
     }
 
@@ -1493,7 +1435,7 @@ namespace geode::internal
             const auto cell = containing_cell( bulk(), aabb, point );
             if( cell == NO_ID )
             {
-                Logger::warning( context_, " ", description.point, " ",
+                Logger::warning( OGS_CONTEXT, " ", description.point, " ",
                     point_id, " of ", description.owner, " (", point.string(),
                     ") is not inside the model, it is ignored." );
                 continue;
@@ -1515,7 +1457,7 @@ namespace geode::internal
     void OgsExporterImpl< Model >::build_heat_source_meshes()
     {
         for( const auto& [heat_source_id, heat_source] :
-            this->problem()->heat_sources() )
+            this->problem().heat_sources() )
         {
             heat_source_meshes_.push_back(
                 heat_source.block
@@ -1524,21 +1466,21 @@ namespace geode::internal
         }
     }
 
-    // The points are given to the exporter: checked by the OGS checker
+    // The points are given to the simulator: checked by the OGS checker
     template < typename Model >
     OgsHeatSourceMesh OgsExporterImpl< Model >::build_point_heat_source_mesh(
         const uuid& heat_source_id ) const
     {
-        const auto& name = this->problem()->heat_source( heat_source_id ).name;
-        const auto names = this->heat_source_names();
+        const auto& name = this->problem().heat_source( heat_source_id ).name;
+        const auto& names = export_data_.heat_source_names;
         const auto points = static_cast< index_t >(
             absl::c_find( names, name ) - names.begin() );
         const auto aabb = create_aabb_tree( bulk() );
-        auto mesh = point_vertices( *this->heat_source_points()[points], aabb,
-            { "Point", absl::StrCat( "heat source ", name ) } );
+        auto mesh = point_vertices( *export_data_.heat_source_points[points],
+            aabb, { "Point", absl::StrCat( "heat source ", name ) } );
         OpenGeodeGeosciencesIOModelException::check_exception(
             !mesh.points.empty(), nullptr, OpenGeodeException::TYPE::data,
-            context_, " No point of heat source ", name,
+            OGS_CONTEXT, " No point of heat source ", name,
             " is inside the model." );
         return { heat_source_id, absl::StrCat( this->prefix(), "_heat_", name ),
             std::move( mesh ), 0. };
@@ -1549,7 +1491,7 @@ namespace geode::internal
     OgsHeatSourceMesh OgsExporterImpl< Model >::build_block_heat_source_mesh(
         const uuid& heat_source_id ) const
     {
-        const auto& source = this->problem()->heat_source( heat_source_id );
+        const auto& source = this->problem().heat_source( heat_source_id );
         const auto offsets = solid_->block_polyhedra_offsets();
         index_t block_index{ 0 };
         for( const auto& block : solid_model().blocks() )
@@ -1586,7 +1528,7 @@ namespace geode::internal
         }
         OpenGeodeGeosciencesIOModelException::check_exception(
             !mesh.cells.empty(), nullptr, OpenGeodeException::TYPE::data,
-            context_, " Block ", source.block->string(), " of heat source ",
+            OGS_CONTEXT, " Block ", source.block->string(), " of heat source ",
             source.name, " has no exported cell." );
         return heat_mesh;
     }
@@ -1631,14 +1573,14 @@ namespace geode::internal
             absl::StrCat( this->files_directory(), "/", bulk_file() ), bulk(),
             {}, cells );
         OpenGeodeGeosciencesIOModelException::check_exception( written, nullptr,
-            OpenGeodeException::TYPE::internal, context_,
+            OpenGeodeException::TYPE::internal, OGS_CONTEXT,
             " Cannot write the bulk mesh of type ", bulk().type_name().get() );
     }
 
     template < typename Model >
     void OgsExporterImpl< Model >::write_project() const
     {
-        const auto& problem = *this->problem();
+        const auto& problem = this->problem();
         OgsProjectContext context;
         context.process = ogs_process( problem ).value();
         context.prefix = this->prefix();
@@ -1667,13 +1609,14 @@ namespace geode::internal
             this->files_directory(), "/", this->prefix(), ".prj" );
         OpenGeodeGeosciencesIOModelException::check_exception(
             document.save_file( filename.c_str(), "    " ), nullptr,
-            OpenGeodeException::TYPE::data, context_, " Cannot write file ",
+            OpenGeodeException::TYPE::data, OGS_CONTEXT, " Cannot write file ",
             filename );
     }
 
     template < typename Model >
     void OgsExporterImpl< Model >::write_files() const
     {
+        this->create_files_directory();
         write_bulk();
         for( const auto& boundary : boundary_meshes_ )
         {
@@ -1693,13 +1636,9 @@ namespace geode::internal
                                     heat_source.stem, ".vtu" ),
                 heat_source.mesh );
         }
-        if( this->problem() != nullptr )
-        {
-            write_project();
-        }
+        write_project();
     }
 
-    template class opengeode_geosciencesio_model_api OgsExporterImpl< BRep >;
-    template class opengeode_geosciencesio_model_api
-        OgsExporterImpl< StructuralModel >;
+    template class OgsExporterImpl< BRep >;
+    template class OgsExporterImpl< StructuralModel >;
 } // namespace geode::internal

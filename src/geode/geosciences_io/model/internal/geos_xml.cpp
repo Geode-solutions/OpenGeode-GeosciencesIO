@@ -30,17 +30,12 @@
 
 namespace geode::internal
 {
-    std::string geos_real( double value )
-    {
-        return xml_real( value );
-    }
-
     std::string geos_array( absl::Span< const double > values )
     {
         return absl::StrCat( "{ ",
             absl::StrJoin( values, ", ",
                 []( std::string* out, double value ) {
-                    absl::StrAppend( out, geos_real( value ) );
+                    absl::StrAppend( out, xml_real( value ) );
                 } ),
             " }" );
     }

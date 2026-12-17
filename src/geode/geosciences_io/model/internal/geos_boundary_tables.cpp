@@ -101,7 +101,7 @@ namespace
             geode::OpenGeodeGeosciencesIOModelException::check_exception(
                 nb_nodes < geode::NO_ID, nullptr,
                 geode::OpenGeodeException::TYPE::data,
-                "[GeosExporter] Boundary condition table is too large: ",
+                "[GeosSimulator] Boundary condition table is too large: ",
                 coordinates[0].size(), " x ", coordinates[1].size(), " x ",
                 coordinates[2].size(), " nodes." );
         }
@@ -261,7 +261,7 @@ namespace geode::internal
         std::ofstream file{ filename };
         geode::OpenGeodeGeosciencesIOModelException::check_exception(
             file.good(), nullptr, geode::OpenGeodeException::TYPE::data,
-            "[GeosExporter] Cannot open file ", filename );
+            "[GeosSimulator] Cannot open file ", filename );
         std::string content;
         for( const auto value : values )
         {
@@ -271,7 +271,7 @@ namespace geode::internal
         file.close();
         geode::OpenGeodeGeosciencesIOModelException::check_exception(
             !file.fail(), nullptr, geode::OpenGeodeException::TYPE::data,
-            "[GeosExporter] Cannot write file ", filename );
+            "[GeosSimulator] Cannot write file ", filename );
     }
 
 } // namespace geode::internal

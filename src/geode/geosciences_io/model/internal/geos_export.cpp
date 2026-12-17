@@ -124,38 +124,31 @@ namespace
     {
         std::string_view fluid;
         geode::PHASE phase;
-        // Component index used without PhysicalProblem
-        geode::local_index_t legacy_component;
     };
 
     const absl::linked_hash_map< geode::PHYSICAL_PROPERTY_NAME,
         GeosFluidFraction >
         FLUID_FRACTION_GEOS_NAMES{
             { geode::PHYSICAL_PROPERTY_NAME::boundary_oil_fraction,
-                { "oil", geode::PHASE::oil, 0 } },
+                { "oil", geode::PHASE::oil } },
             { geode::PHYSICAL_PROPERTY_NAME::boundary_gas_fraction,
-                { "gas", geode::PHASE::gas, 1 } },
+                { "gas", geode::PHASE::gas } },
             { geode::PHYSICAL_PROPERTY_NAME::boundary_water_fraction,
-                { "water", geode::PHASE::water, 2 } },
+                { "water", geode::PHASE::water } },
         };
 
     // GEOS component of a boundary phase fraction: the component carried by
-    // the phase in the problem fluid, or a fixed oil=0, gas=1, water=2 index
-    // without PhysicalProblem
+    // the phase in the problem fluid
     std::optional< geode::local_index_t > boundary_fraction_component(
-        const geode::PhysicalProblem* problem,
+        const geode::PhysicalProblem& problem,
         const GeosFluidFraction& fraction )
     {
-        if( problem == nullptr )
-        {
-            return fraction.legacy_component;
-        }
-        if( !problem->has_flow() || !problem->flow().has_fluid() )
+        if( !problem.has_flow() || !problem.flow().has_fluid() )
         {
             return std::nullopt;
         }
         const auto component =
-            geode::phase_component( problem->fluid(), fraction.phase );
+            geode::phase_component( problem.fluid(), fraction.phase );
         if( !component )
         {
             return std::nullopt;
@@ -201,7 +194,7 @@ namespace
             property_info.component_type
                 == geode::Surface3D::component_type_static(),
             nullptr, geode::OpenGeodeException::TYPE::data,
-            "[GeosExporter] Physical property attribute ",
+            "[GeosSimulator] Physical property attribute ",
             property_info.attribute_id.string(),
             " must be defined on Surfaces to be exported as a boundary "
             "condition." );
@@ -211,9 +204,23 @@ namespace
 
 namespace geode::internal
 {
+    SimulationRegions geos_simulator_regions( const BRep& model )
+    {
+        auto regions = brep_block_regions( model );
+        add_block_collection_regions( model, regions );
+        return regions;
+    }
+
+    SimulationRegions geos_simulator_regions( const StructuralModel& model )
+    {
+        auto regions = structural_model_unit_regions( model, "[GeosRegions]" );
+        add_block_collection_regions( model, regions );
+        return regions;
+    }
+
     namespace
     {
-        const SimulationNaming GEOS_NAMING{ "[GeosExporter]", "GEOS",
+        const SimulationNaming GEOS_NAMING{ "[GeosSimulator]", "GEOS",
             &is_valid_geos_list_item, GEOS_LIST_SEPARATORS };
     } // namespace
 
@@ -255,7 +262,7 @@ namespace geode::internal
             default:
                 throw OpenGeodeGeosciencesIOModelException{ nullptr,
                     OpenGeodeException::TYPE::internal,
-                    "[GeosExporter] Physical property ",
+                    "[GeosSimulator] Physical property ",
                     static_cast< int >( property ),
                     " is not a mechanics property of the GEOS deck" };
         }
@@ -269,71 +276,47 @@ namespace geode::internal
     constexpr double INCOMPRESSIBLE_GRAIN_BULK_MODULUS{ 1e27 };
 
     template < typename Model >
-    GeosExporterImpl< Model >::GeosExporterImpl(
-        std::string_view directory, const Model& exported_model )
-        : SimulationExporterImpl< Model >{ directory, exported_model,
-              "[GeosExporter]" }
+    GeosExporterImpl< Model >::GeosExporterImpl( std::string_view directory,
+        const Model& exported_model,
+        const PhysicalProblem& problem,
+        const GeosExportData& export_data )
+        : SimulationExporterImpl< Model >{ directory, exported_model, problem,
+              "[GeosSimulator]" },
+          export_data_( export_data ),
+          region_definitions_{ geos_simulator_regions( exported_model ) }
     {
-    }
-
-    template < typename Model >
-    void GeosExporterImpl< Model >::convert_model()
-    {
-        bool all_regular_grids{ this->model().nb_blocks() != 0 };
-        for( const auto& block : this->model().blocks() )
-        {
-            if( block.mesh().type_name() != RegularGrid3D::type_name_static() )
-            {
-                all_regular_grids = false;
-                break;
-            }
-        }
-        OpenGeodeGeosciencesIOModelException::check_exception(
-            !all_regular_grids, nullptr, OpenGeodeException::TYPE::data,
-            "[GeosExporter] Cannot export a model whose Blocks are all "
-            "RegularGrids: convert the Block meshes into HybridSolids "
-            "first." );
-        solid_.emplace( this->model(), region_definitions_, "[GeosExporter]" );
     }
 
     template < typename Model >
     GeosExporterImpl< Model >::~GeosExporterImpl() = default;
 
     template < typename Model >
+    void GeosExporterImpl< Model >::run()
+    {
+        prepare_export();
+        write_files();
+    }
+
+    template < typename Model >
     void GeosExporterImpl< Model >::write_files() const
     {
+        const auto cell_attributes = output_cell_attributes();
+        this->create_files_directory();
+        write_solid_file( cell_attributes );
         pugi::xml_document doc_xml;
         auto pb_node = doc_xml.append_child( "Problem" );
 
         auto mesh_node = pb_node.append_child( "Mesh" );
         write_mesh_files( mesh_node );
 
-        if( !this->well_perforations().empty() )
+        if( !export_data_.well_perforations.empty() )
         {
             auto geometry_node = pb_node.append_child( "Geometry" );
             write_well_perforations_boxes( geometry_node );
             write_well_perforation_file();
         }
 
-        if( writer_ )
-        {
-            write_simulation_sections( pb_node );
-        }
-        else
-        {
-            if( !boundary_conditions_.empty() )
-            {
-                auto field_specifications_node =
-                    pb_node.append_child( "FieldSpecifications" );
-                write_boundary_conditions( field_specifications_node );
-            }
-
-            if( !boundary_tables_.empty() )
-            {
-                auto functions_node = pb_node.append_child( "Functions" );
-                write_boundary_functions( functions_node );
-            }
-        }
+        write_simulation_sections( pb_node );
         if( !boundary_tables_.empty() )
         {
             write_boundary_table_files();
@@ -345,38 +328,21 @@ namespace geode::internal
             doc_xml.save_file( filename_xml.c_str(), PUGIXML_TEXT( "    " ),
                 pugi::format_indent_attributes ),
             nullptr, OpenGeodeException::TYPE::data,
-            "[GeosExporter] Cannot write file ", filename_xml );
-    }
-
-    template < typename Model >
-    void GeosExporterImpl< Model >::check_well_name(
-        std::string_view name ) const
-    {
-        OpenGeodeGeosciencesIOModelException::check_exception(
-            is_valid_geos_list_item( name ), nullptr,
-            OpenGeodeException::TYPE::data,
-            "[GeosExporter] Well perforations name \"", name,
-            "\" must be non empty and contain no space, comma nor brace." );
+            "[GeosSimulator] Cannot write file ", filename_xml );
     }
 
     template < typename Model >
     void GeosExporterImpl< Model >::prepare_export()
     {
-        clear_export();
-        define_regions();
-        if( this->problem() != nullptr )
-        {
-            check_problem();
-        }
         Cancellation::check();
-        convert_model();
+        solid_.emplace( this->model(), region_definitions_, "[GeosSimulator]" );
         Cancellation::check();
         initialize_surface_cells( nb_solid_regions() );
         Cancellation::check();
         transfer_physical_properties();
         Cancellation::check();
         transfer_boundary_conditions();
-        if( this->problem() != nullptr && this->problem()->solid_mechanics() )
+        if( this->problem().solid_mechanics() )
         {
             Cancellation::check();
             transfer_mechanics_properties();
@@ -385,37 +351,8 @@ namespace geode::internal
         }
         Cancellation::check();
         compute_well_boxes();
-        if( this->problem() != nullptr )
-        {
-            Cancellation::check();
-            prepare_simulation();
-        }
-    }
-
-    template < typename Model >
-    void GeosExporterImpl< Model >::clear_export()
-    {
-        surface_cells_.clear();
-        surface_cells_region_.clear();
-        surface_regions_.clear();
-        imported_fields_.clear();
-        boundary_conditions_.clear();
-        boundary_grids_.clear();
-        boundary_tables_.clear();
-        porosity_attribute_id_.reset();
-        permeability_attribute_id_.reset();
-        mechanics_attribute_ids_.clear();
-        initial_stress_attribute_id_.reset();
-        grain_bulk_modulus_attribute_id_.reset();
-        writer_.reset();
-        solid_.reset();
-    }
-
-    template < typename Model >
-    void GeosExporterImpl< Model >::define_regions()
-    {
-        region_definitions_ = create_region_definitions( this->model() );
-        add_block_collection_regions( this->model(), region_definitions_ );
+        Cancellation::check();
+        prepare_simulation();
     }
 
     template < typename Model >
@@ -456,7 +393,7 @@ namespace geode::internal
             }
             if( nb_skipped_polygons != 0 )
             {
-                Logger::warning( "[GeosExporter] ", nb_skipped_polygons,
+                Logger::warning( "[GeosSimulator] ", nb_skipped_polygons,
                     " polygons of Surface ", surface.id().string(),
                     " are not on a Block polyhedron facet, they are not "
                     "exported." );
@@ -469,14 +406,13 @@ namespace geode::internal
     template < typename Model >
     void GeosExporterImpl< Model >::compute_well_boxes()
     {
-        well_boxes_.clear();
-        if( this->well_perforations().empty() )
+        if( export_data_.well_perforations.empty() )
         {
             return;
         }
         const auto aabb = create_aabb_tree( solid_->mesh() );
-        const auto perforations = this->well_perforations();
-        const auto names = this->well_names();
+        const auto& perforations = export_data_.well_perforations;
+        const auto& names = export_data_.well_names;
         for( const auto well_id : Indices{ perforations } )
         {
             const auto& well = perforations[well_id];
@@ -490,7 +426,7 @@ namespace geode::internal
                     containing_cell( solid_->mesh(), aabb, point );
                 if( cell_id == NO_ID )
                 {
-                    Logger::warning( "[GeosExporter] Perforation ", point_id,
+                    Logger::warning( "[GeosSimulator] Perforation ", point_id,
                         " of well ", well_name, " (", point.string(),
                         ") is not inside the model, it is ignored." );
                     continue;
@@ -504,7 +440,7 @@ namespace geode::internal
             }
             if( !has_perforated_cell )
             {
-                Logger::warning( "[GeosExporter] No perforation of well ",
+                Logger::warning( "[GeosSimulator] No perforation of well ",
                     well_name,
                     " is inside the model, no perforation Box is exported." );
                 well_boxes_.emplace_back( std::nullopt );
@@ -527,13 +463,13 @@ namespace geode::internal
             }
             auto box_node = root.append_child( "Box" );
             box_node.append_attribute( "name" ).set_value(
-                this->well_names()[well_id].c_str() );
+                export_data_.well_names[well_id].c_str() );
             static constexpr auto SAFETY_OFFSET = 100. * GLOBAL_EPSILON;
             const auto box_corner = []( const Point3D& corner, double offset ) {
                 return absl::StrCat( "{",
-                    geos_real( corner.value( 0 ) + offset ), ", ",
-                    geos_real( corner.value( 1 ) + offset ), ", ",
-                    geos_real( corner.value( 2 ) + offset ), "}" );
+                    xml_real( corner.value( 0 ) + offset ), ", ",
+                    xml_real( corner.value( 1 ) + offset ), ", ",
+                    xml_real( corner.value( 2 ) + offset ), "}" );
             };
             box_node.append_attribute( "xMin" ).set_value(
                 box_corner( perf_box->min(), -SAFETY_OFFSET ).c_str() );
@@ -546,48 +482,25 @@ namespace geode::internal
     void GeosExporterImpl< Model >::write_mesh_files(
         pugi::xml_node& root ) const
     {
-        const auto file_vtu = write_solid_file();
-
         auto vtk_mesh_node = root.append_child( "VTKMesh" );
         vtk_mesh_node.append_attribute( "name" ).set_value(
             to_string( this->prefix() ).c_str() );
         vtk_mesh_node.append_attribute( "file" ).set_value(
-            absl::StrCat( "./", file_vtu ).c_str() );
-        if( writer_ )
+            absl::StrCat( "./", solid_file() ).c_str() );
+        std::vector< std::string > vtu_names;
+        std::vector< std::string > geos_names_list;
+        for( const auto& field : writer_->imported_fields() )
         {
-            std::vector< std::string > vtu_names;
-            std::vector< std::string > geos_names_list;
-            for( const auto& field : writer_->imported_fields() )
-            {
-                vtu_names.push_back( field.vtu_name );
-                geos_names_list.push_back( field.geos_name );
-            }
-            if( !vtu_names.empty() )
-            {
-                set_attribute(
-                    vtk_mesh_node, "fieldsToImport", geos_names( vtu_names ) );
-                set_attribute( vtk_mesh_node, "fieldNamesInGEOS",
-                    geos_names( geos_names_list ) );
-            }
-            return;
+            vtu_names.push_back( field.vtu_name );
+            geos_names_list.push_back( field.geos_name );
         }
-        if( imported_fields_.empty() )
+        if( !vtu_names.empty() )
         {
-            return;
+            set_attribute(
+                vtk_mesh_node, "fieldsToImport", geos_names( vtu_names ) );
+            set_attribute( vtk_mesh_node, "fieldNamesInGEOS",
+                geos_names( geos_names_list ) );
         }
-        const auto join_fields = [this]( bool vtu_names ) {
-            return absl::StrCat( "{ ",
-                absl::StrJoin( imported_fields_, ", ",
-                    [vtu_names]( std::string* out, const auto& field ) {
-                        absl::StrAppend(
-                            out, vtu_names ? field.first : field.second );
-                    } ),
-                " }" );
-        };
-        vtk_mesh_node.append_attribute( "fieldsToImport" )
-            .set_value( join_fields( true ).c_str() );
-        vtk_mesh_node.append_attribute( "fieldNamesInGEOS" )
-            .set_value( join_fields( false ).c_str() );
     }
 
     template < typename Model >
@@ -633,7 +546,7 @@ namespace geode::internal
                     .set_value( condition.function_name->c_str() );
             }
             specification_node.append_attribute( "scale" ).set_value(
-                geos_real( condition.scale ).c_str() );
+                xml_real( condition.scale ).c_str() );
             specification_node.append_attribute( "setNames" )
                 .set_value( absl::StrCat(
                     "{ ", absl::StrJoin( condition.region_ids, ", " ), " }" )
@@ -679,14 +592,11 @@ namespace geode::internal
             }
             const auto& property_info =
                 this->model().physical_property_info( property );
-            auto attribute_name = solid_->transfer_block_property(
-                GEOS_NAMING, this->model(), property_info, geos_name );
-            if( !attribute_name )
+            if( !solid_->transfer_block_property(
+                    GEOS_NAMING, this->model(), property_info, geos_name ) )
             {
                 continue;
             }
-            imported_fields_.emplace_back(
-                std::move( attribute_name.value() ), to_string( geos_name ) );
             if( property == PHYSICAL_PROPERTY_NAME::porosity )
             {
                 porosity_attribute_id_ = property_info.attribute_id;
@@ -704,7 +614,7 @@ namespace geode::internal
         for( const auto& [property, geos_name] : MECHANICS_PROPERTIES )
         {
             if( !this->model().has_physical_property( property )
-                || !is_physical_property_read( *this->problem(), property ) )
+                || !is_physical_property_read( this->problem(), property ) )
             {
                 continue;
             }
@@ -719,7 +629,7 @@ namespace geode::internal
                 property, property_info.attribute_id );
         }
         transfer_initial_stress();
-        if( this->problem()->has_flow() )
+        if( this->problem().has_flow() )
         {
             compute_grain_bulk_modulus();
         }
@@ -728,7 +638,7 @@ namespace geode::internal
     template < typename Model >
     void GeosExporterImpl< Model >::transfer_initial_stress()
     {
-        const auto factor = stress_factor( *this->problem(), true );
+        const auto factor = stress_factor( this->problem(), true );
         // Index of the first tensor component given by each property
         for( const auto& [property, name, first_component] :
             { std::tuple{ PHYSICAL_PROPERTY_NAME::initial_stress,
@@ -747,7 +657,7 @@ namespace geode::internal
         }
         // Created even without initial stress property: build_deck_context
         // imports it, then add_initial_pore_pressure shifts it
-        if( this->problem()->has_flow() )
+        if( this->problem().has_flow() )
         {
             initial_stress_tensor();
         }
@@ -816,7 +726,7 @@ namespace geode::internal
                 .template find_read_only_attribute< double >(
                     mechanics_attribute_ids_.at(
                         PHYSICAL_PROPERTY_NAME::biot_coefficient ) );
-        const auto conditions = ordered_initial_conditions( *this->problem() );
+        const auto conditions = ordered_initial_conditions( this->problem() );
         std::vector< double > region_pressures;
         region_pressures.reserve( initial_conditions.region_items.size() );
         for( const auto& condition_id : initial_conditions.region_items )
@@ -905,7 +815,7 @@ namespace geode::internal
                 boundary_condition_attribute_id( this->model(),
                     PHYSICAL_PROPERTY_NAME::boundary_normal_traction ),
                 "boundaryNormalTraction", prototype,
-                stress_factor( *this->problem(), true ) );
+                stress_factor( this->problem(), true ) );
         }
     }
 
@@ -1063,7 +973,7 @@ namespace geode::internal
         auto coordinates = separating_table_coordinates( centers );
         OpenGeodeGeosciencesIOModelException::check_exception(
             coordinates.has_value(), nullptr, OpenGeodeException::TYPE::data,
-            "[GeosExporter] Cannot build an exact boundary condition table "
+            "[GeosSimulator] Cannot build an exact boundary condition table "
             "for Surface ",
             surface.id().string(), ": some polygons share the same center." );
         const auto region_id = surface_regions_.at( surface.id() );
@@ -1076,7 +986,7 @@ namespace geode::internal
         }
         grid.node_polygons = table_node_polygons( grid.coordinates,
             table_polygon_nodes( grid.coordinates, centers ), centers );
-        Logger::info( "[GeosExporter] Boundary condition table of Surface ",
+        Logger::info( "[GeosSimulator] Boundary condition table of Surface ",
             surface.id().string(), ": ", grid.coordinates[0].size(), " x ",
             grid.coordinates[1].size(), " x ", grid.coordinates[2].size(),
             " nodes" );
@@ -1129,11 +1039,14 @@ namespace geode::internal
     }
 
     template < typename Model >
-    std::string GeosExporterImpl< Model >::write_solid_file() const
+    std::string GeosExporterImpl< Model >::solid_file() const
     {
-        const auto filename = absl::StrCat( this->prefix(), ".vtu" );
-        const auto file_vtu =
-            absl::StrCat( this->files_directory(), "/", filename );
+        return absl::StrCat( this->prefix(), ".vtu" );
+    }
+
+    template < typename Model >
+    AttributeManager GeosExporterImpl< Model >::output_cell_attributes() const
+    {
         const auto nb_polyhedra = solid_->mesh().nb_polyhedra();
         AttributeManager cell_attributes;
         cell_attributes.copy( solid_->mesh().polyhedron_attribute_manager() );
@@ -1147,23 +1060,32 @@ namespace geode::internal
                 surface_cells_region_[surface_cell] );
         }
         duplicate_imported_fields( cell_attributes );
+        return cell_attributes;
+    }
+
+    template < typename Model >
+    void GeosExporterImpl< Model >::write_solid_file(
+        const AttributeManager& cell_attributes ) const
+    {
+        const auto file_vtu =
+            absl::StrCat( this->files_directory(), "/", solid_file() );
         if( !save_simulation_vtu(
                 file_vtu, solid_->mesh(), surface_cells_, cell_attributes ) )
         {
             throw OpenGeodeGeosciencesIOModelException{ nullptr,
                 OpenGeodeException::TYPE::data,
-                "[GeosExporter] Cannot write the model solid of type ",
+                "[GeosSimulator] Cannot write the model solid of type ",
                 solid_->mesh().type_name().get(),
                 ": only TetrahedralSolid, HybridSolid and PolyhedralSolid are "
                 "supported." };
         }
-        return filename;
     }
+
     template < typename Model >
     void GeosExporterImpl< Model >::write_well_perforation_file() const
     {
         index_t well_id{ 0 };
-        for( const auto& well : this->well_perforations() )
+        for( const auto& well : export_data_.well_perforations )
         {
             const auto file = absl::StrCat( this->files_directory(), "/",
                 this->prefix(), "_well", well_id, ".vtp" );
@@ -1176,10 +1098,6 @@ namespace geode::internal
     void GeosExporterImpl< Model >::duplicate_imported_fields(
         AttributeManager& cell_attributes ) const
     {
-        if( !writer_ )
-        {
-            return;
-        }
         for( const auto& field : writer_->imported_fields() )
         {
             if( !field.is_copy() )
@@ -1190,7 +1108,7 @@ namespace geode::internal
             OpenGeodeGeosciencesIOModelException::check_exception(
                 cell_attributes.attribute_type( source_id )
                     == typeid( double ).name(),
-                nullptr, OpenGeodeException::TYPE::data, "[GeosExporter] ",
+                nullptr, OpenGeodeException::TYPE::data, "[GeosSimulator] ",
                 field.source.name,
                 " attribute must store double values to be imported "
                 "several times." );
@@ -1199,7 +1117,7 @@ namespace geode::internal
             OpenGeodeGeosciencesIOModelException::check_exception(
                 !cell_attributes.attribute_ids_matching_name( field.vtu_name ),
                 nullptr, OpenGeodeException::TYPE::data,
-                "[GeosExporter] Cannot import a copy of ", field.source.name,
+                "[GeosSimulator] Cannot import a copy of ", field.source.name,
                 " named ", field.vtu_name,
                 ": another exported attribute has this name." );
             AttributeValues< double > values;
@@ -1284,30 +1202,11 @@ namespace geode::internal
         {
             if( well_boxes_[well_id] )
             {
-                context.well_names.push_back( this->well_names()[well_id] );
+                context.well_names.push_back(
+                    export_data_.well_names[well_id] );
             }
         }
         return context;
-    }
-
-    template < typename Model >
-    void GeosExporterImpl< Model >::check_problem() const
-    {
-        const auto report = GeosSimulationChecker{
-            *this->problem(), this->model(),
-            GeosExportData{ region_definitions_,
-                { this->well_names().begin(), this->well_names().end() },
-                { this->heat_source_names().begin(),
-                    this->heat_source_names().end() } }
-        }.check();
-        OpenGeodeGeosciencesIOModelException::check_exception(
-            report.is_simulable(), nullptr, OpenGeodeException::TYPE::data,
-            "[GeosExporter] Cannot write the GEOS simulation deck.\n",
-            report.string() );
-        for( const auto& issue : report.issues() )
-        {
-            Logger::warning( "[GeosExporter] ", issue.string() );
-        }
     }
 
     template < typename Model >
@@ -1318,24 +1217,24 @@ namespace geode::internal
         // Solid mechanics data are cell properties: no material to assign
         RegionAssignment materials;
         RegionAssignment initial_conditions;
-        if( this->problem()->has_flow() )
+        if( this->problem().has_flow() )
         {
             materials = assign_region_materials(
-                *this->problem(), this->model(), context_.regions, "GEOS" );
+                this->problem(), this->model(), context_.regions, "GEOS" );
             initial_conditions = assign_region_initial_conditions(
-                *this->problem(), this->model(), context_.regions, "GEOS" );
+                this->problem(), this->model(), context_.regions, "GEOS" );
         }
-        if( this->problem()->has_flow() && this->problem()->solid_mechanics() )
+        if( this->problem().has_flow() && this->problem().solid_mechanics() )
         {
             add_initial_pore_pressure( initial_conditions );
         }
         if( const auto temperature = geos_default_boundary_temperature(
-                *this->problem(), context_.boundary_conditions ) )
+                this->problem(), context_.boundary_conditions ) )
         {
             add_isothermal_boundary_temperature( temperature.value() );
         }
         writer_ = std::make_unique< GeosSimulationWriter >(
-            *this->problem(), context_, materials, initial_conditions );
+            this->problem(), context_, materials, initial_conditions );
     }
 
     template < typename Model >
@@ -1382,7 +1281,6 @@ namespace geode::internal
         writer_->apply_solver_options( problem_node );
     }
 
-    template class opengeode_geosciencesio_model_api GeosExporterImpl< BRep >;
-    template class opengeode_geosciencesio_model_api
-        GeosExporterImpl< StructuralModel >;
+    template class GeosExporterImpl< BRep >;
+    template class GeosExporterImpl< StructuralModel >;
 } // namespace geode::internal

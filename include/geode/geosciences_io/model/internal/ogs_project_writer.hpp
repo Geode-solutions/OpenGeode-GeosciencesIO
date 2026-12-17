@@ -60,7 +60,7 @@ namespace geode::internal
         std::string field_name;
     };
 
-    /// What the exporter wrote that the project file refers to
+    /// What OgsExporterImpl wrote that the project file refers to
     struct OgsProjectContext
     {
         OGS_PROCESS process{ OGS_PROCESS::liquid_flow };

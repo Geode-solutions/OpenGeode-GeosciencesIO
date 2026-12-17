@@ -32,22 +32,14 @@
 
 #include <geode/geosciences_io/model/common.hpp>
 
+// Adjustments of the catalogue parameters shared by the simulators
 namespace geode::internal
 {
-    /*!
-     * Simulations the GEOS deck writer supports and the parameters it reads,
-     * checked against the GEOS simulation checker. Registered in
-     * SimulatorDescriptionFactory as GEOS_SIMULATOR_KEY.
-     */
-    class GeosSimulatorDescription final : public SimulatorDescription
-    {
-    public:
-        [[nodiscard]] std::string_view name() const final;
+    /// Appends the note to the description of the parameter
+    void add_parameter_note( std::vector< ParameterDescription >& parameters,
+        std::string_view name,
+        std::string_view note );
 
-        [[nodiscard]] absl::Span< const std::string_view >
-            supported_simulations() const final;
-
-        [[nodiscard]] std::vector< ParameterDescription > parameters(
-            const SimulationDescription& simulation ) const final;
-    };
+    void remove_parameters( std::vector< ParameterDescription >& parameters,
+        absl::Span< const std::string_view > names );
 } // namespace geode::internal
