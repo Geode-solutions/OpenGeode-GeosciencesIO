@@ -859,7 +859,7 @@ namespace geode::internal
                 break;
             }
         }
-        catch( ... )
+        catch( const std::exception& )
         {
         }
         return Percentage{ 0 };

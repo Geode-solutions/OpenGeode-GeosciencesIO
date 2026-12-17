@@ -352,7 +352,7 @@ namespace geode::internal
             }
             return Percentage{ 1 };
         }
-        catch( ... )
+        catch( const std::exception& )
         {
             return Percentage{ 0 };
         }
