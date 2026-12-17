@@ -146,7 +146,8 @@ namespace geode::internal
 
     SimulatorSolverOptions geos_solver_options()
     {
-        return { "geos", "GEOS", "[GeosExporter]", geos_solver_option_roles() };
+        return { "geos", "GEOS", "[GeosSimulator]",
+            geos_solver_option_roles() };
     }
 
     absl::Span< const SolverOptionDefault > geos_solver_parameters(

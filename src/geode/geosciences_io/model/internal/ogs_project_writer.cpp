@@ -1072,7 +1072,7 @@ namespace
                 }
                 if( well == nullptr )
                 {
-                    geode::Logger::warning( "[OgsExporter] Source term on "
+                    geode::Logger::warning( "[OgsSimulator] Source term on "
                                             "well ",
                         source.well, " is ignored: the well has no vertex." );
                     continue;

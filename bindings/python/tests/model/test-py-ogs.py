@@ -144,9 +144,7 @@ def test_brep_export(data_dir, directory):
     add_east_pressure(model)
     problem = picasso_problem(model)
     folder = os.path.join(directory, "python_ogs")
-    exporter = geosciences_io.BRepOgsExporter(model, folder)
-    exporter.set_physical_problem(problem)
-    exporter.run()
+    geosciences_io.BRepOgsSimulator().write_inputs(model, problem, folder)
     project = ElementTree.parse(os.path.join(folder, "python_ogs.prj")).getroot()
     check(
         project.findtext("processes/process/type") == "LIQUID_FLOW",
@@ -164,9 +162,9 @@ def test_thermal_export(data_dir, directory):
     model = opengeode.load_one(opengeode.load_brep(model_filename), model_filename)
     add_east_pressure(model)
     folder = os.path.join(directory, "python_ogs_ht")
-    exporter = geosciences_io.BRepOgsExporter(model, folder)
-    exporter.set_physical_problem(thermal_problem(model))
-    exporter.run()
+    geosciences_io.BRepOgsSimulator().write_inputs(
+        model, thermal_problem(model), folder
+    )
     project = ElementTree.parse(os.path.join(folder, "python_ogs_ht.prj")).getroot()
     process_type = project.findtext("processes/process/type")
     check(process_type == "HT", f"The project should use HT, not {process_type}")
@@ -262,19 +260,18 @@ def test_thermo_hydro_mechanics_export(data_dir, directory):
     block_id = next(iter(model.blocks())).id()
     problem = thermo_hydro_mechanics_problem(model, block_id)
     folder = os.path.join(directory, "python_ogs_thm")
-    exporter = geosciences_io.BRepOgsExporter(model, folder)
+    simulator = geosciences_io.BRepOgsSimulator()
     probe = opengeode.PointSet3D.create()
     opengeode.PointSetBuilder3D.create(probe).create_point(
         model.bounding_box().center()
     )
-    exporter.add_heat_source_points(points=probe, name="probe")
+    simulator.add_heat_source_points(points=probe, name="probe")
     try:
-        exporter.add_heat_source_points(probe, "probe")
+        simulator.add_heat_source_points(probe, "probe")
         raise ValueError("[Test] Heat source points added twice should raise")
     except opengeode.OpenGeodeDataError:
         pass
-    exporter.set_physical_problem(problem)
-    exporter.run()
+    simulator.write_inputs(model, problem, folder)
     project = ElementTree.parse(os.path.join(folder, "python_ogs_thm.prj")).getroot()
     process_type = project.findtext("processes/process/type")
     check(

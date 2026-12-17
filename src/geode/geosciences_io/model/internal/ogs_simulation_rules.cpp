@@ -29,7 +29,6 @@
 #include <vector>
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/ascii.h>
 
 #include <geode/basic/range.hpp>
 
@@ -41,6 +40,8 @@
 #include <geode/geosciences/simulation/core/saturation_functions.hpp>
 #include <geode/geosciences/simulation/core/schedule.hpp>
 #include <geode/geosciences/simulation/helpers/simulation_catalog.hpp>
+
+#include <geode/geosciences_io/model/internal/simulation_checks.hpp>
 
 namespace
 {
@@ -149,22 +150,13 @@ namespace
             "time_stepping", "multiplier", "2 1 0.5", NUMBER, LIST },
     };
 
-    bool is_valid_ogs_name( std::string_view name )
-    {
-        return !name.empty() && absl::c_all_of( name, []( char character ) {
-            return absl::ascii_isalnum(
-                       static_cast< unsigned char >( character ) )
-                   || character == '_' || character == '-';
-        } );
-    }
-
     geode::index_t phase_index(
         absl::Span< const geode::PHASE > phases, geode::PHASE phase )
     {
         const auto* const position = absl::c_find( phases, phase );
         geode::OpenGeodeGeosciencesIOModelException::check_exception(
             position != phases.end(), nullptr,
-            geode::OpenGeodeException::TYPE::data, "[OgsExporter] Phase ",
+            geode::OpenGeodeException::TYPE::data, "[OgsSimulator] Phase ",
             geode::phase_name( phase ), " is missing" );
         return static_cast< geode::index_t >( position - phases.begin() );
     }
@@ -317,7 +309,7 @@ namespace
         }
         throw geode::OpenGeodeGeosciencesIOModelException{ nullptr,
             geode::OpenGeodeException::TYPE::data,
-            "[OgsExporter] The fluid has no oil PVT table" };
+            "[OgsSimulator] The fluid has no oil PVT table" };
     }
 
     const geode::SinglePhaseFluid& single_phase_fluid(
@@ -331,7 +323,7 @@ namespace
         geode::OpenGeodeGeosciencesIOModelException::check_exception(
             fluid != nullptr, nullptr,
             geode::OpenGeodeException::TYPE::internal,
-            "[OgsExporter] Fluid laws need a SinglePhaseFluid" );
+            "[OgsSimulator] Fluid laws need a SinglePhaseFluid" );
         return *fluid;
     }
 
@@ -341,7 +333,7 @@ namespace
         geode::OpenGeodeGeosciencesIOModelException::check_exception(
             fluid.thermal().has_value(), nullptr,
             geode::OpenGeodeException::TYPE::data,
-            "[OgsExporter] The fluid needs thermal properties for a thermal "
+            "[OgsSimulator] The fluid needs thermal properties for a thermal "
             "problem" );
         return fluid.thermal().value();
     }
@@ -403,7 +395,7 @@ namespace
         const auto entry_pressure = law.entry_pressures()[water];
         geode::OpenGeodeGeosciencesIOModelException::check_exception(
             entry_pressure > 0., nullptr, geode::OpenGeodeException::TYPE::data,
-            "[OgsExporter] The water entry pressure of a Brooks-Corey "
+            "[OgsSimulator] The water entry pressure of a Brooks-Corey "
             "capillary pressure must be positive: OGS needs strictly "
             "increasing capillary pressures" );
         const auto inverse_lambda =
@@ -430,7 +422,7 @@ namespace
         geode::OpenGeodeGeosciencesIOModelException::check_exception(
             law.tables().size() == 1, nullptr,
             geode::OpenGeodeException::TYPE::data,
-            "[OgsExporter] A two-phase capillary pressure needs one table" );
+            "[OgsSimulator] A two-phase capillary pressure needs one table" );
         const auto& table = law.tables()[0].pressure;
         geode::internal::OgsCurve curve;
         for( auto index = table.values.size(); index > 0; index-- )
@@ -439,7 +431,7 @@ namespace
             geode::OpenGeodeGeosciencesIOModelException::check_exception(
                 curve.coords.empty() || pressure > curve.coords.back(), nullptr,
                 geode::OpenGeodeException::TYPE::data,
-                "[OgsExporter] The capillary pressure table must strictly "
+                "[OgsSimulator] The capillary pressure table must strictly "
                 "decrease with the water saturation" );
             curve.coords.push_back( pressure );
             curve.values.push_back( table.saturations[index - 1] );
@@ -488,7 +480,7 @@ namespace
         geode::OpenGeodeGeosciencesIOModelException::check_exception(
             law.tables().size() == 1, nullptr,
             geode::OpenGeodeException::TYPE::data,
-            "[OgsExporter] A two-phase relative permeability needs one "
+            "[OgsSimulator] A two-phase relative permeability needs one "
             "table" );
         const auto tables = law.tables();
         const auto& table = tables[0];
@@ -522,13 +514,13 @@ namespace geode::internal
                              "process/convergence_criterion" },
             { "output", "/OpenGeoSysProject/time_loop/output" },
         };
-        return { OGS_SIMULATOR_KEY, "OGS", "[OgsExporter]", roles };
+        return { OGS_SIMULATOR_KEY, "OGS", "[OgsSimulator]", roles };
     }
 
     const SimulationNaming& ogs_naming()
     {
-        static const SimulationNaming naming{ "[OgsExporter]", "OGS",
-            &is_valid_ogs_name, " /\\:*?\"<>|&'.,;=()[]{}" };
+        static const SimulationNaming naming{ "[OgsSimulator]", "OGS",
+            &is_alphanumeric_name, " /\\:*?\"<>|&'.,;=()[]{}" };
         return naming;
     }
 
@@ -866,7 +858,7 @@ namespace geode::internal
             return table_saturation( *table );
         }
         throw OpenGeodeGeosciencesIOModelException{ nullptr,
-            OpenGeodeException::TYPE::data, "[OgsExporter] ",
+            OpenGeodeException::TYPE::data, "[OgsSimulator] ",
             capillary_pressure.type_name(), " is not supported by OGS" };
     }
 
@@ -923,7 +915,7 @@ namespace geode::internal
             return table_relperm( *table );
         }
         throw OpenGeodeGeosciencesIOModelException{ nullptr,
-            OpenGeodeException::TYPE::data, "[OgsExporter] ",
+            OpenGeodeException::TYPE::data, "[OgsSimulator] ",
             relative_permeability.type_name(), " is not supported by OGS" };
     }
 } // namespace geode::internal

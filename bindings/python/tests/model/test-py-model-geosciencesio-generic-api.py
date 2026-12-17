@@ -91,10 +91,11 @@ def test_extensions():
     check("ml" not in opengeode.input_extensions(opengeode.BRep), "BRep reads no ml")
     for cls in [geosciences.HorizonsStack2D, geosciences.HorizonsStack3D]:
         check("xml" in opengeode.input_extensions(cls), f"{cls.__name__} should read xml")
-    check(
-        "geos" in geosciences.SimulationCheckerFactory.list_creators(),
-        "The GEOS simulation checker should be registered",
-    )
+    for name in ["BRepGeosSimulator", "BRepOgsSimulator"]:
+        check(
+            issubclass(getattr(opengeode_geosciencesio, name), geosciences.BRepSimulator),
+            f"{name} should be a BRepSimulator",
+        )
 
 
 def test_structural_model():

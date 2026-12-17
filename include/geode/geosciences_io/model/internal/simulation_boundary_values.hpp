@@ -45,7 +45,7 @@ namespace geode
     ALIAS_3D( Surface );
 } // namespace geode
 
-// Boundary condition values of a model, shared by the simulator exporters
+// Boundary condition values of a model, shared by the simulators
 namespace geode::internal
 {
     inline constexpr std::array< std::string_view, 3 > AXIS_NAMES{ "x", "y",

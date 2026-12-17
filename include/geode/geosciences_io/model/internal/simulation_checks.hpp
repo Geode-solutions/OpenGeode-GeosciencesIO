@@ -24,6 +24,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include <absl/types/span.h>
 
@@ -31,22 +32,17 @@
 
 namespace geode
 {
-    class PhysicalProblem;
     struct SourceTerm;
 } // namespace geode
 
 namespace geode::internal
 {
     /// Adds an error to the report when the well of the source term is not in
-    /// well_names (the wells with perforations given to the exporter)
+    /// well_names (the wells with perforations given to the simulator)
     void check_source_term_well( const SourceTerm& source,
         absl::Span< const std::string > well_names,
         SimulationReport& report );
 
-    /// Adds a warning for each heat source point set given to the exporter
-    /// (names) that the export ignores: points named after no heat source,
-    /// or after a heat source in a Block
-    void check_heat_source_points( const PhysicalProblem& problem,
-        absl::Span< const std::string > names,
-        SimulationReport& report );
+    /// The name is not empty and only has letters, digits, '_' and '-'
+    [[nodiscard]] bool is_alphanumeric_name( std::string_view name );
 } // namespace geode::internal

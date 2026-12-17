@@ -264,7 +264,7 @@ namespace geode::internal
                 if( absl::c_find( context_.well_names, source.well )
                     == context_.well_names.end() )
                 {
-                    Logger::warning( "[GeosExporter] Source term of well ",
+                    Logger::warning( "[GeosSimulator] Source term of well ",
                         source.well,
                         " is not exported: the well perforates no model "
                         "cell." );

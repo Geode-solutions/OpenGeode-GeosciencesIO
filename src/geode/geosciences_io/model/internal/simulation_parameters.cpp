@@ -21,33 +21,26 @@
  *
  */
 
-#pragma once
+#include <geode/geosciences_io/model/internal/simulation_parameters.hpp>
 
-#include <string_view>
-#include <vector>
-
-#include <absl/types/span.h>
-
-#include <geode/geosciences/simulation/helpers/simulation_catalog.hpp>
-
-#include <geode/geosciences_io/model/common.hpp>
+#include <absl/strings/str_cat.h>
 
 namespace geode::internal
 {
-    /*!
-     * Simulations the OGS project writer supports and the parameters it reads,
-     * checked against the OGS simulation checker. Registered in
-     * SimulatorDescriptionFactory as OGS_SIMULATOR_KEY.
-     */
-    class OgsSimulatorDescription final : public SimulatorDescription
+    void add_parameter_note( std::vector< ParameterDescription >& parameters,
+        std::string_view name,
+        std::string_view note )
     {
-    public:
-        [[nodiscard]] std::string_view name() const final;
+        absl::StrAppend(
+            &find_parameter( parameters, name ).description, ". ", note );
+    }
 
-        [[nodiscard]] absl::Span< const std::string_view >
-            supported_simulations() const final;
-
-        [[nodiscard]] std::vector< ParameterDescription > parameters(
-            const SimulationDescription& simulation ) const final;
-    };
+    void remove_parameters( std::vector< ParameterDescription >& parameters,
+        absl::Span< const std::string_view > names )
+    {
+        for( const auto name : names )
+        {
+            remove_parameter( parameters, name );
+        }
+    }
 } // namespace geode::internal
