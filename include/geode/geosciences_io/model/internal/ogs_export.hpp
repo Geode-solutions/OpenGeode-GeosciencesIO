@@ -42,6 +42,7 @@
 
 #include <geode/geosciences_io/model/common.hpp>
 #include <geode/geosciences_io/model/internal/ogs_project_writer.hpp>
+#include <geode/geosciences_io/model/internal/ogs_simulation_checker.hpp>
 #include <geode/geosciences_io/model/internal/ogs_vtu.hpp>
 #include <geode/geosciences_io/model/internal/simulation_export.hpp>
 #include <geode/geosciences_io/model/internal/simulation_regions.hpp>
@@ -83,39 +84,33 @@ namespace geode::internal
     };
 
     /*!
-     * Writes an OpenGeoSys project: the bulk mesh with its MaterialIDs, one
-     * boundary mesh per group of Surfaces sharing a boundary condition, one
-     * point mesh per well and, with a physical problem, one mesh per heat
-     * source and the project file.
+     * Writes the OpenGeoSys project of a problem simulable on a model
+     * (OgsSimulationChecker reports no error): the bulk mesh with its
+     * MaterialIDs, one boundary mesh per group of Surfaces sharing a boundary
+     * condition, one point mesh per well, one mesh per heat source and the
+     * project file.
      */
     template < typename Model >
-    class opengeode_geosciencesio_model_api OgsExporterImpl
-        : public SimulationExporterImpl< Model >
+    class OgsExporterImpl : private SimulationExporterImpl< Model >
     {
         OPENGEODE_DISABLE_COPY_AND_MOVE( OgsExporterImpl );
 
     public:
         OgsExporterImpl() = delete;
-        /// @param[in] context Prefix of the exception and warning messages
+        /// The point sets are kept by reference
         OgsExporterImpl( std::string_view files_directory,
             const Model& model,
-            std::string_view context );
-        ~OgsExporterImpl() override;
+            const PhysicalProblem& problem,
+            const OgsExportData& export_data );
+        ~OgsExporterImpl();
 
+        /// Creates the directory once the export cannot be refused anymore
+        void run();
+
+    private:
         void prepare_export();
 
         void write_files() const;
-
-    protected:
-        [[nodiscard]] virtual SimulationRegions create_region_definitions(
-            const Model& model ) const = 0;
-
-    private:
-        void check_well_name( std::string_view name ) const final;
-
-        void clear_export();
-
-        void check_problem() const;
 
         void build_bulk();
 
@@ -132,8 +127,7 @@ namespace geode::internal
         [[nodiscard]] std::optional< std::string > transfer_property(
             PHYSICAL_PROPERTY_NAME property );
 
-        // Process of the problem, none without problem
-        [[nodiscard]] std::optional< OGS_PROCESS > process() const;
+        [[nodiscard]] OGS_PROCESS process() const;
 
         // Value of a double Block property on each bulk cell, zero if the
         // model lacks it
@@ -240,7 +234,7 @@ namespace geode::internal
         void write_bulk() const;
 
     private:
-        std::string context_;
+        const OgsExportData& export_data_;
         SimulationRegions regions_;
         // Copy of a model whose Blocks are all RegularGrids, with HybridSolid
         // Blocks: the model solid conversion needs unstructured Blocks

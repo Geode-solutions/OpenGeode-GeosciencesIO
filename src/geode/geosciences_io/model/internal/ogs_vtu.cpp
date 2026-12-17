@@ -208,7 +208,7 @@ namespace geode::internal
         const auto file = std::string{ filename };
         OpenGeodeGeosciencesIOModelException::check_exception(
             document.save_file( file.c_str(), "  " ), nullptr,
-            OpenGeodeException::TYPE::data, "[OgsExporter] Cannot write file ",
+            OpenGeodeException::TYPE::data, "[OgsSimulator] Cannot write file ",
             file );
     }
 } // namespace geode::internal

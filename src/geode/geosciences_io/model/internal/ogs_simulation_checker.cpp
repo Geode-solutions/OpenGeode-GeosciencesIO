@@ -65,8 +65,7 @@ namespace
 {
     using geode::SIMULATION_CHECK_STAGE;
 
-    constexpr std::string_view NOT_YET{ "not supported by the OGS exporter "
-                                        "yet" };
+    constexpr std::string_view NOT_YET{ "not supported for OGS yet" };
     constexpr std::string_view OGS_NAME_RULE{
         "name must only contain letters, digits, '_' and '-'"
     };
@@ -74,16 +73,6 @@ namespace
     std::string ogs_surface_name( const geode::Surface3D& surface )
     {
         return surface.name().value_or( surface.id().string() );
-    }
-
-    std::string source_subject( const geode::SourceTerm& source )
-    {
-        return absl::StrCat( "Source term on well \"", source.well, "\"" );
-    }
-
-    std::string heat_source_subject( const geode::HeatSource& source )
-    {
-        return absl::StrCat( "Heat source \"", source.name, "\"" );
     }
 
     // Values of a double Block property, none if the Block has none
@@ -137,7 +126,7 @@ namespace
         try
         {
             return geode::internal::surface_values< double >(
-                surface, attribute_id, "[OgsExporter]" );
+                surface, attribute_id, "[OgsSimulator]" );
         }
         catch( const geode::OpenGeodeException& )
         {
@@ -281,17 +270,8 @@ namespace
         {
         }
 
-        // Wells and heat source points are only checked with the export
-        // data
-        void check_problem( const geode::internal::OgsExportData* export_data )
+        void check_problem( const geode::internal::OgsExportData& export_data )
         {
-            std::optional< absl::Span< const std::string > > well_names;
-            std::optional< absl::Span< const std::string > > heat_source_names;
-            if( export_data != nullptr )
-            {
-                well_names = export_data->well_names;
-                heat_source_names = export_data->heat_source_names;
-            }
             check_solver_options();
             check_material_names();
             check_restart();
@@ -299,8 +279,8 @@ namespace
             {
                 return;
             }
-            check_source_terms( well_names );
-            check_heat_sources( heat_source_names );
+            check_source_terms( export_data.well_names );
+            check_heat_sources( export_data.heat_source_names );
             if( geode::internal::ogs_process( problem_ )
                 == geode::internal::OGS_PROCESS::two_phase_flow_pp )
             {
@@ -346,13 +326,12 @@ namespace
                        != nullptr )
             {
                 add_issue( "Solid mechanics", "OGS has no multiphase "
-                                              "poromechanics process in the "
-                                              "OGS exporter" );
+                                              "poromechanics process" );
                 return false;
             }
             if( !problem_.has_flow() || !problem_.flow().has_fluid() )
             {
-                add_issue( "Flow model", "the OGS exporter needs a flow model "
+                add_issue( "Flow model", "OGS needs a flow model "
                                          "with a fluid" );
                 return false;
             }
@@ -362,8 +341,7 @@ namespace
                        != nullptr )
             {
                 add_issue( "Thermal parameters",
-                    "OGS thermal two-phase flow is not supported by the OGS "
-                    "exporter" );
+                    "OGS thermal two-phase flow is not supported" );
                 return false;
             }
             report_unsupported_fluid();
@@ -402,8 +380,7 @@ namespace
         {
             for( const auto& [material_id, material] : problem_.materials() )
             {
-                if( !geode::internal::ogs_naming().is_valid_name(
-                        material.name ) )
+                if( !geode::internal::is_alphanumeric_name( material.name ) )
                 {
                     add_issue(
                         geode::internal::material_subject( material.name ),
@@ -419,27 +396,23 @@ namespace
             {
                 report_.add_warning( SIMULATION_CHECK_STAGE::simulator,
                     "Output settings",
-                    "restart files are not written by the OGS exporter" );
+                    "restart files are not written for OGS" );
             }
         }
 
-        void check_source_terms(
-            std::optional< absl::Span< const std::string > > well_names )
+        void check_source_terms( absl::Span< const std::string > well_names )
         {
             const auto is_thermal = geode::internal::has_temperature(
                 geode::internal::ogs_process( problem_ ).value() );
             for( const auto& [source_id, source] : problem_.source_terms() )
             {
-                if( well_names )
-                {
-                    geode::internal::check_source_term_well(
-                        source, well_names.value(), report_ );
-                }
-                if( !geode::internal::ogs_naming().is_valid_name(
-                        source.well ) )
+                geode::internal::check_source_term_well(
+                    source, well_names, report_ );
+                if( !geode::internal::is_alphanumeric_name( source.well ) )
                 {
                     add_issue(
-                        source_subject( source ), "well ", OGS_NAME_RULE );
+                        geode::internal::source_term_subject( source.well ),
+                        "well ", OGS_NAME_RULE );
                 }
                 // The Nodal source term is on the pressure only
                 if( is_thermal
@@ -449,41 +422,76 @@ namespace
                         } ) )
                 {
                     report_.add_warning( SIMULATION_CHECK_STAGE::simulator,
-                        source_subject( source ),
+                        geode::internal::source_term_subject( source.well ),
                         "OGS injects the fluid at the local temperature" );
                 }
             }
         }
 
-        // Point heat sources are located by the points given to the exporter
-        void check_heat_sources(
-            std::optional< absl::Span< const std::string > > names )
+        // Point heat sources are located by the points given to the simulator
+        void check_heat_sources( absl::Span< const std::string > names )
         {
             for( const auto& [source_id, source] : problem_.heat_sources() )
             {
-                if( !geode::internal::ogs_naming().is_valid_name(
-                        source.name ) )
+                if( !geode::internal::is_alphanumeric_name( source.name ) )
                 {
-                    add_issue( heat_source_subject( source ), OGS_NAME_RULE );
+                    add_issue(
+                        geode::internal::heat_source_subject( source.name ),
+                        OGS_NAME_RULE );
                 }
-                if( source.block || !names
-                    || absl::c_linear_search( names.value(), source.name ) )
+                if( source.block
+                    || absl::c_linear_search( names, source.name ) )
                 {
                     continue;
                 }
                 geode::SimulationIssue issue{
                     geode::SIMULATION_ISSUE_SEVERITY::error,
                     SIMULATION_CHECK_STAGE::simulator,
-                    heat_source_subject( source ),
-                    "the heat source has no points given to the exporter"
+                    geode::internal::heat_source_subject( source.name ),
+                    "the heat source has no points given to the simulator"
                 };
-                issue.fix = "add the heat source points to the exporter";
+                issue.fix = "add the heat source points to the simulator";
                 report_.add_issue( std::move( issue ) );
             }
-            if( names )
+            check_ignored_heat_source_points( names );
+        }
+
+        // Points named after no heat source, or after a heat source in a Block
+        void check_ignored_heat_source_points(
+            absl::Span< const std::string > names )
+        {
+            const auto& heat_sources = problem_.heat_sources();
+            for( const auto& name : names )
             {
-                geode::internal::check_heat_source_points(
-                    problem_, names.value(), report_ );
+                const auto source = absl::c_find_if(
+                    heat_sources, [&name]( const auto& candidate ) {
+                        return candidate.second.name == name;
+                    } );
+                if( source == heat_sources.end() )
+                {
+                    geode::SimulationIssue issue{
+                        geode::SIMULATION_ISSUE_SEVERITY::warning,
+                        SIMULATION_CHECK_STAGE::simulator,
+                        absl::StrCat( "Heat source points \"", name, "\"" ),
+                        "no heat source of the problem has this name: the "
+                        "points are ignored"
+                    };
+                    issue.fix = "add a point heat source with this name";
+                    report_.add_issue( std::move( issue ) );
+                }
+                else if( source->second.block )
+                {
+                    geode::SimulationIssue issue{
+                        geode::SIMULATION_ISSUE_SEVERITY::warning,
+                        SIMULATION_CHECK_STAGE::simulator,
+                        geode::internal::heat_source_subject( name ),
+                        "the heat source is in a Block: the points given to "
+                        "the simulator under its name are ignored"
+                    };
+                    issue.fix = "add a separate point heat source for the "
+                                "points, or remove its Block";
+                    report_.add_issue( std::move( issue ) );
+                }
             }
         }
 
@@ -557,7 +565,7 @@ namespace
             const geode::OpenGeodeException& exception )
         {
             add_issue( subject,
-                absl::StripPrefix( exception.what(), "[OgsExporter] " ) );
+                absl::StripPrefix( exception.what(), "[OgsSimulator] " ) );
         }
 
         void check_solver_options()
@@ -577,38 +585,18 @@ namespace
 
 namespace geode::internal
 {
-    OgsSimulationChecker::OgsSimulationChecker(
-        const PhysicalProblem& problem, const BRep& model )
-        : SimulationChecker( problem, model )
-    {
-    }
-
     OgsSimulationChecker::OgsSimulationChecker( const PhysicalProblem& problem,
         const BRep& model,
-        OgsExportData export_data )
-        : SimulationChecker( problem, model ),
-          export_data_( std::move( export_data ) )
+        const OgsExportData& export_data )
+        : SimulationChecker( problem, model ), export_data_( export_data )
     {
     }
 
     void OgsSimulationChecker::check_simulator()
     {
         report().set_simulator( "OGS" );
-        if( export_data_ )
-        {
-            for( const auto& name : export_data_->well_names )
-            {
-                if( !ogs_naming().is_valid_name( name ) )
-                {
-                    report().add_error( SIMULATION_CHECK_STAGE::simulator,
-                        absl::StrCat( "Well \"", name, "\"" ), "well ",
-                        OGS_NAME_RULE );
-                }
-            }
-        }
         OgsProblemChecker problem_checker{ problem(), report() };
-        problem_checker.check_problem(
-            export_data_ ? &export_data_.value() : nullptr );
+        problem_checker.check_problem( export_data_ );
         check_blocks();
         check_unique_vertices_in_blocks();
         check_cells();
@@ -726,15 +714,7 @@ namespace geode::internal
         {
             return;
         }
-        std::vector< PhysicalPropertyCoverage > coverages;
-        for( const auto property : { PHYSICAL_PROPERTY_NAME::porosity,
-                 PHYSICAL_PROPERTY_NAME::permeability } )
-        {
-            PhysicalPropertyRequirement requirement{ property };
-            requirement.merged = true;
-            coverages.push_back( check_physical_property( requirement ) );
-        }
-        check_rock_property_availability( coverages );
+        check_merged_rock_properties();
         const auto pressure =
             check_physical_property( PhysicalPropertyRequirement{
                 PHYSICAL_PROPERTY_NAME::boundary_pressure } );

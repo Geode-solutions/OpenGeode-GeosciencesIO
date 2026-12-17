@@ -270,7 +270,7 @@ namespace geode::internal
             {
                 if( !has_perforated_cells( source ) )
                 {
-                    Logger::warning( "[GeosExporter] Source term of well ",
+                    Logger::warning( "[GeosSimulator] Source term of well ",
                         source.well,
                         " is not exported: the well perforates no model "
                         "cell." );

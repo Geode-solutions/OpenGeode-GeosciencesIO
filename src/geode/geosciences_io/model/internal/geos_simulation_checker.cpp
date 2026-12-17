@@ -82,17 +82,6 @@ namespace
             "boundary_", geode::phase_name( phase ), "_fraction" );
     }
 
-    bool is_geos_name( std::string_view name )
-    {
-        return !name.empty()
-               && std::all_of( name.begin(), name.end(), []( char character ) {
-                      return std::isalnum(
-                                 static_cast< unsigned char >( character ) )
-                                 != 0
-                             || character == '_' || character == '-';
-                  } );
-    }
-
     class GeosProblemChecker
     {
     public:
@@ -102,22 +91,10 @@ namespace
         {
         }
 
-        // Wells and heat source points are only checked with the export
-        // data
-        void check_problem( const geode::internal::GeosExportData* export_data )
+        void check_problem( absl::Span< const std::string > well_names )
         {
-            std::optional< absl::Span< const std::string > > well_names;
-            if( export_data != nullptr )
-            {
-                well_names = export_data->well_names;
-            }
             check_solver_options();
             check_heat_sources();
-            if( export_data != nullptr )
-            {
-                geode::internal::check_heat_source_points(
-                    problem_, export_data->heat_source_names, report_ );
-            }
             if( !has_fluid() )
             {
                 return;
@@ -233,7 +210,7 @@ namespace
             {
                 const auto subject =
                     geode::internal::material_subject( material.name );
-                if( !is_geos_name( material.name ) )
+                if( !geode::internal::is_alphanumeric_name( material.name ) )
                 {
                     add_issue( subject, "name must only contain letters, "
                                         "digits, '_' and '-'" );
@@ -337,23 +314,19 @@ namespace
             {
                 add_issue( "Heat sources",
                     "GEOS has no energy source term: heat sources are not "
-                    "supported by the GEOS exporter" );
+                    "supported" );
             }
         }
 
-        void check_source_terms(
-            std::optional< absl::Span< const std::string > > well_names )
+        void check_source_terms( absl::Span< const std::string > well_names )
         {
             for( const auto& [source_id, source] : problem_.source_terms() )
             {
                 const auto subject =
-                    absl::StrCat( "Source term on well \"", source.well, "\"" );
-                if( well_names )
-                {
-                    geode::internal::check_source_term_well(
-                        source, well_names.value(), report_ );
-                }
-                if( !is_geos_name(
+                    geode::internal::source_term_subject( source.well );
+                geode::internal::check_source_term_well(
+                    source, well_names, report_ );
+                if( !geode::internal::is_alphanumeric_name(
                         geode::internal::geos_source_term_name( source ) ) )
                 {
                     add_issue( subject, "well and component ", source.component,
@@ -472,17 +445,13 @@ namespace
 namespace geode::internal
 {
     GeosSimulationChecker::GeosSimulationChecker(
-        const PhysicalProblem& problem, const BRep& model )
-        : SimulationChecker( problem, model )
-    {
-    }
-
-    GeosSimulationChecker::GeosSimulationChecker(
         const PhysicalProblem& problem,
         const BRep& model,
-        GeosExportData export_data )
+        const GeosExportData& export_data,
+        SimulationRegions regions )
         : SimulationChecker( problem, model ),
-          export_data_( std::move( export_data ) )
+          export_data_( export_data ),
+          regions_( std::move( regions ) )
     {
     }
 
@@ -492,8 +461,7 @@ namespace geode::internal
         const auto& model = this->model();
         report().set_simulator( "GEOS" );
         GeosProblemChecker problem_checker{ problem, report() };
-        problem_checker.check_problem(
-            export_data_ ? &export_data_.value() : nullptr );
+        problem_checker.check_problem( export_data_.well_names );
         check_blocks();
         check_unique_vertices_in_blocks();
         check_regular_grids( model, report() );
@@ -501,37 +469,17 @@ namespace geode::internal
         {
             return;
         }
-        check_rock_properties();
+        check_merged_rock_properties();
         check_boundary_properties();
         problem_checker.check_boundary_conditions(
             model_boundary_conditions( model ) );
-        if( export_data_ )
-        {
-            add_issues( assign_region_materials(
-                            problem, model, export_data_->regions, "GEOS" )
-                            .issues,
-                report() );
-            add_issues( assign_region_initial_conditions(
-                            problem, model, export_data_->regions, "GEOS" )
-                            .issues,
-                report() );
-        }
-    }
-
-    // GEOS imports a model porosity or permeability on every cell, merged
-    // from the Block meshes. Without such a property, the deck uses the
-    // value of each material.
-    void GeosSimulationChecker::check_rock_properties()
-    {
-        std::vector< PhysicalPropertyCoverage > coverages;
-        for( const auto property : { PHYSICAL_PROPERTY_NAME::porosity,
-                 PHYSICAL_PROPERTY_NAME::permeability } )
-        {
-            PhysicalPropertyRequirement requirement{ property };
-            requirement.merged = true;
-            coverages.push_back( check_physical_property( requirement ) );
-        }
-        check_rock_property_availability( coverages );
+        add_issues(
+            assign_region_materials( problem, model, regions_, "GEOS" ).issues,
+            report() );
+        add_issues(
+            assign_region_initial_conditions( problem, model, regions_, "GEOS" )
+                .issues,
+            report() );
     }
 
     void GeosSimulationChecker::check_boundary_properties()

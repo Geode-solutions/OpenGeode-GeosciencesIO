@@ -32,10 +32,6 @@
 
 namespace geode::internal
 {
-    /// Real value written with the fewest significant digits (at least 15)
-    /// that read back to the same value
-    [[nodiscard]] std::string geos_real( double value );
-
     /// GEOS array of reals: "{ a, b, c }"
     [[nodiscard]] std::string geos_array( absl::Span< const double > values );
 

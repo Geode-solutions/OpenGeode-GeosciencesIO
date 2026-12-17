@@ -23,7 +23,6 @@
 
 #pragma once
 
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -32,32 +31,32 @@
 #include <geode/geosciences_io/model/common.hpp>
 #include <geode/geosciences_io/model/internal/ogs_simulation_rules.hpp>
 
+namespace geode
+{
+    FORWARD_DECLARATION_DIMENSION_CLASS( PointSet );
+    ALIAS_3D( PointSet );
+} // namespace geode
+
 namespace geode::internal
 {
-    /// What only the OGS exporter knows about the export
+    /// Point sets added to the OGS simulator
     struct OgsExportData
     {
-        /// Names of the well perforation sets given to the exporter
         std::vector< std::string > well_names;
-        /// Names of the heat source point sets given to the exporter
+        /// One per well name, not owned
+        std::vector< const PointSet3D* > well_perforations;
         std::vector< std::string > heat_source_names;
+        /// One per heat source name, not owned
+        std::vector< const PointSet3D* > heat_source_points;
     };
 
-    /*!
-     * Checks that an OGS project can be written for a problem on a model.
-     * Registered as OGS_SIMULATOR_KEY, it does not know the exporter wells
-     * and heat source points: source term wells and point heat sources are
-     * only checked with OgsExportData.
-     */
-    class opengeode_geosciencesio_model_api OgsSimulationChecker final
-        : public SimulationChecker
+    /// Checks that an OGS project can be written for a problem on a model
+    class OgsSimulationChecker final : public SimulationChecker
     {
     public:
-        OgsSimulationChecker(
-            const PhysicalProblem& problem, const BRep& model );
         OgsSimulationChecker( const PhysicalProblem& problem,
             const BRep& model,
-            OgsExportData export_data );
+            const OgsExportData& export_data );
 
     private:
         void check_simulator() final;
@@ -85,6 +84,6 @@ namespace geode::internal
         void check_conflicting_boundaries( OGS_PROCESS process );
 
     private:
-        std::optional< OgsExportData > export_data_;
+        const OgsExportData& export_data_;
     };
 } // namespace geode::internal
