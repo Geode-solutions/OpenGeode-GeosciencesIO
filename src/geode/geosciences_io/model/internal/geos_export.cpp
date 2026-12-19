@@ -295,7 +295,7 @@ namespace geode::internal
     {
         // One step per preparation phase. Writing the files is not a step:
         // the last cancellation point must precede any file writing.
-        ProgressLogger progress{ Logger::LEVEL::info,
+        ProgressLogger progress{ Logger::LEVEL::debug,
             "Exporting GEOS simulation", 8 };
         prepare_export( progress );
         write_files();
