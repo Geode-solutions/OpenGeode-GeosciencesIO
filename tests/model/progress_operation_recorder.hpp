@@ -34,6 +34,7 @@
 #include <absl/time/time.h>
 
 #include <geode/basic/logger.hpp>
+#include <geode/basic/progress_logger.hpp>
 #include <geode/basic/progress_logger_client.hpp>
 #include <geode/basic/progress_logger_manager.hpp>
 #include <geode/basic/progress_operation.hpp>
@@ -65,7 +66,21 @@ namespace geode
                 return result;
             }
 
+            static std::vector< uuid > take_failed()
+            {
+                const std::lock_guard< std::mutex > locking{ mutex() };
+                auto result = std::move( failed_loggers() );
+                failed_loggers().clear();
+                return result;
+            }
+
         private:
+            static std::vector< uuid >& failed_loggers()
+            {
+                static std::vector< uuid > loggers;
+                return loggers;
+            }
+
             static std::mutex& mutex()
             {
                 static std::mutex mutex;
@@ -97,9 +112,11 @@ namespace geode
             {
             }
 
-            void failed( const uuid& /*progress_logger_id*/,
+            void failed( const uuid& progress_logger_id,
                 Logger::LEVEL /*level*/ ) override
             {
+                const std::lock_guard< std::mutex > locking{ mutex() };
+                failed_loggers().push_back( progress_logger_id );
             }
 
             void operation_update( const ProgressOperation& operation ) override
@@ -121,6 +138,7 @@ namespace geode
                 ProgressLoggerManager::set_operation_refresh_interval(
                     absl::ZeroDuration() );
                 RecordingClient::take();
+                RecordingClient::take_failed();
             }
 
             ~EveryOperationEvent()
@@ -137,25 +155,38 @@ namespace geode
         };
 
         /*!
-         * Checks that the recorded updates hold one operation whose root has
-         * the given message, with a running snapshot listing a child logger,
-         * and a completed snapshot with fraction 1.
+         * Checks that the recorded updates hold one operation, started by the
+         * test as an application would, in which the logger with the given
+         * message lists a child logger in a running snapshot, that no logger
+         * failed, and that the operation completes with fraction 1.
          */
         inline void check_progress_operation( std::string_view message )
         {
             const auto operations = RecordingClient::take();
+            OpenGeodeGeosciencesIOModelException::test(
+                RecordingClient::take_failed().empty(), "Progress operation ",
+                message, " should not end any logger as failed" );
             std::optional< uuid > operation_id;
             bool has_child{ false };
             for( const auto& operation : operations )
             {
-                if( operation.status != PROGRESS_STATUS::running
-                    || operation.loggers.empty()
-                    || operation.loggers.front().message != message )
+                if( operation.status != PROGRESS_STATUS::running )
                 {
                     continue;
                 }
-                operation_id = operation.id;
-                has_child = has_child || operation.loggers.size() > 1;
+                for( const auto& logger : operation.loggers )
+                {
+                    if( logger.message != message )
+                    {
+                        continue;
+                    }
+                    operation_id = operation.id;
+                    has_child = has_child
+                                || absl::c_any_of( operation.loggers,
+                                    [&logger]( const auto& other ) {
+                                        return other.parent == logger.id;
+                                    } );
+                }
             }
             OpenGeodeGeosciencesIOModelException::test(
                 operation_id.has_value(), "No progress operation named ",
@@ -171,6 +202,23 @@ namespace geode
             OpenGeodeGeosciencesIOModelException::test( completed,
                 "Progress operation ", message,
                 " should complete with fraction 1" );
+        }
+
+        /*!
+         * Runs the export inside an operation root of the test, as an
+         * application does, and checks the progress of the export.
+         */
+        template < typename Export >
+        void check_export_progress( std::string_view message, Export&& run )
+        {
+            const EveryOperationEvent every_event;
+            {
+                ProgressLogger operation{ ProgressLogger::root,
+                    Logger::LEVEL::info, "Test operation", 1 };
+                run();
+                operation.increment();
+            }
+            check_progress_operation( message );
         }
     } // namespace test
 } // namespace geode

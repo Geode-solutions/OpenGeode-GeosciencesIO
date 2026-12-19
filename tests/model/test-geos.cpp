@@ -318,12 +318,10 @@ void test_uniform_variable_boundary_condition()
     const auto surfaces = east_surfaces( model );
     add_boundary_condition< geode::VariableAttribute >( model, surfaces,
         geode::PHYSICAL_PROPERTY_NAME::boundary_pressure, "pressure", 1e7 );
-    {
-        const geode::test::EveryOperationEvent every_event;
+    geode::test::check_export_progress( "Exporting GEOS simulation", [&] {
         geode::BRepGeosSimulator{}.write_inputs(
             model, single_phase_problem(), "picasso_uniform" );
-        geode::test::check_progress_operation( "Exporting GEOS simulation" );
-    }
+    } );
     const auto xml =
         read_file( "picasso_uniform/picasso_uniform_simulation.xml" );
     geode::OpenGeodeGeosciencesIOModelException::test(
