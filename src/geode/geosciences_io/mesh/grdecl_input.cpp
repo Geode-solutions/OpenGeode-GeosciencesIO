@@ -39,6 +39,7 @@
 #include <geode/basic/file.hpp>
 #include <geode/basic/filename.hpp>
 #include <geode/basic/logger.hpp>
+#include <geode/basic/progress_logger.hpp>
 #include <geode/basic/string.hpp>
 
 #include <geode/geometry/point.hpp>
@@ -257,6 +258,10 @@ namespace
 
         void read_file()
         {
+            // Steps: parse the file, compute the vertices, create the cells,
+            // compute the cell adjacencies
+            geode::ProgressLogger logger{ geode::Logger::LEVEL::debug,
+                "Reading GRDECL grid", 4 };
             parse_file(
                 std::filesystem::path{ geode::to_string( filename_ ) } );
             geode::OpenGeodeGeosciencesIOMeshException::check_exception(
@@ -270,7 +275,8 @@ namespace
                 !depths_.empty(), nullptr,
                 geode::OpenGeodeException::TYPE::data,
                 "[GRDECLInput] Cannot find keyword ZCORN" );
-            create_cells( pillars_, depths_ );
+            logger.increment();
+            create_cells( pillars_, depths_, logger );
         }
 
     private:
@@ -615,7 +621,8 @@ namespace
         }
 
         void create_cells( absl::Span< const Pillar > pillars,
-            absl::Span< const double > depths )
+            absl::Span< const double > depths,
+            geode::ProgressLogger& logger )
         {
             const auto kept_cells = compute_kept_cells( pillars, depths );
             const auto nb_kept_cells = static_cast< geode::index_t >(
@@ -624,6 +631,7 @@ namespace
                     absl::c_count( kept_cells, geode::NO_ID ) ) );
             const auto corner_vertices =
                 create_vertices( pillars, depths, kept_cells, nb_kept_cells );
+            logger.increment();
             for( const auto cell : geode::Range{ nb_kept_cells } )
             {
                 const auto offset = 8 * cell;
@@ -633,7 +641,9 @@ namespace
                     corner_vertices[offset + 5], corner_vertices[offset + 6],
                     corner_vertices[offset + 7] } );
             }
+            logger.increment();
             builder_->compute_polyhedron_adjacencies();
+            logger.increment();
         }
 
         std::array< geode::index_t, 4 > cell_pillars_id(

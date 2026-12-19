@@ -33,13 +33,12 @@
 #include <absl/algorithm/container.h>
 #include <absl/time/time.h>
 
+#include <geode/basic/common.hpp>
 #include <geode/basic/logger.hpp>
 #include <geode/basic/progress_logger.hpp>
 #include <geode/basic/progress_logger_client.hpp>
 #include <geode/basic/progress_logger_manager.hpp>
 #include <geode/basic/progress_operation.hpp>
-
-#include <geode/geosciences_io/model/common.hpp>
 
 namespace geode
 {
@@ -163,7 +162,7 @@ namespace geode
         inline void check_progress_operation( std::string_view message )
         {
             const auto operations = RecordingClient::take();
-            OpenGeodeGeosciencesIOModelException::test(
+            OpenGeodeBasicException::test(
                 RecordingClient::take_failed().empty(), "Progress operation ",
                 message, " should not end any logger as failed" );
             std::optional< uuid > operation_id;
@@ -188,20 +187,18 @@ namespace geode
                                     } );
                 }
             }
-            OpenGeodeGeosciencesIOModelException::test(
-                operation_id.has_value(), "No progress operation named ",
-                message );
-            OpenGeodeGeosciencesIOModelException::test( has_child,
-                "Progress operation ", message, " should list a child logger" );
+            OpenGeodeBasicException::test( operation_id.has_value(),
+                "No progress operation named ", message );
+            OpenGeodeBasicException::test( has_child, "Progress operation ",
+                message, " should list a child logger" );
             const auto completed = absl::c_any_of(
                 operations, [&operation_id]( const auto& operation ) {
                     return operation.id == operation_id.value()
                            && operation.status == PROGRESS_STATUS::completed
                            && operation.fraction == 1.;
                 } );
-            OpenGeodeGeosciencesIOModelException::test( completed,
-                "Progress operation ", message,
-                " should complete with fraction 1" );
+            OpenGeodeBasicException::test( completed, "Progress operation ",
+                message, " should complete with fraction 1" );
         }
 
         /*!
@@ -219,6 +216,70 @@ namespace geode
                 operation.increment();
             }
             check_progress_operation( message );
+        }
+
+        /*!
+         * Runs a load or a save inside an operation root of the test, as an
+         * application does, and checks that a running snapshot lists the
+         * logger with the given message, with the given number of steps, as
+         * a child of the entry logger opened by OpenGeode ("Loading <type>"
+         * or "Saving <type>"), that no logger failed, and that the operation
+         * completes with fraction 1.
+         */
+        template < typename Run >
+        void check_io_progress( std::string_view entry_message,
+            std::string_view message,
+            index_t nb_steps,
+            Run&& run )
+        {
+            const EveryOperationEvent every_event;
+            {
+                ProgressLogger operation{ ProgressLogger::root,
+                    Logger::LEVEL::info, "Test operation", 1 };
+                run();
+                operation.increment();
+            }
+            const auto operations = RecordingClient::take();
+            OpenGeodeBasicException::test(
+                RecordingClient::take_failed().empty(), "Progress of ", message,
+                " should not end any logger as failed" );
+            std::optional< uuid > operation_id;
+            for( const auto& operation : operations )
+            {
+                if( operation.status != PROGRESS_STATUS::running )
+                {
+                    continue;
+                }
+                const auto find = [&operation]( std::string_view searched ) {
+                    return absl::c_find_if(
+                        operation.loggers, [&searched]( const auto& logger ) {
+                            return logger.message == searched;
+                        } );
+                };
+                const auto entry = find( entry_message );
+                const auto logger = find( message );
+                if( entry == operation.loggers.end()
+                    || logger == operation.loggers.end()
+                    || logger->parent != entry->id )
+                {
+                    continue;
+                }
+                OpenGeodeBasicException::test( logger->nb_steps == nb_steps,
+                    "Progress logger ", message, " should have ", nb_steps,
+                    " steps, got ", logger->nb_steps );
+                operation_id = operation.id;
+            }
+            OpenGeodeBasicException::test( operation_id.has_value(),
+                "No progress operation lists ", message, " under ",
+                entry_message );
+            const auto completed = absl::c_any_of(
+                operations, [&operation_id]( const auto& operation ) {
+                    return operation.id == operation_id.value()
+                           && operation.status == PROGRESS_STATUS::completed
+                           && operation.fraction == 1.;
+                } );
+            OpenGeodeBasicException::test( completed, "Progress of ", message,
+                " should complete with fraction 1" );
         }
     } // namespace test
 } // namespace geode

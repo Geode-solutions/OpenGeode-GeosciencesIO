@@ -105,7 +105,7 @@
 #include <geode/geosciences_io/model/internal/ogs_vtu.hpp>
 #include <geode/geosciences_io/model/internal/simulation_regions.hpp>
 
-#include "progress_operation_recorder.hpp"
+#include "../progress_operation_recorder.hpp"
 
 namespace
 {

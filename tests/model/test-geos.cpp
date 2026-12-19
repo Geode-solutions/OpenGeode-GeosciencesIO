@@ -69,7 +69,7 @@
 
 #include <geode/geosciences_io/model/helpers/geos_simulator.hpp>
 
-#include "progress_operation_recorder.hpp"
+#include "../progress_operation_recorder.hpp"
 
 #include <absl/strings/str_split.h>
 #include <geode/geometry/bounding_box.hpp>

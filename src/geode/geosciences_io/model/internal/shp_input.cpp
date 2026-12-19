@@ -23,6 +23,7 @@
 
 #include <geode/geosciences_io/model/internal/shp_input.hpp>
 
+#include <algorithm>
 #include <array>
 
 #include <ogrsf_frmts.h>
@@ -32,6 +33,7 @@
 #include <geode/basic/file.hpp>
 #include <geode/basic/filename.hpp>
 #include <geode/basic/logger.hpp>
+#include <geode/basic/progress_logger.hpp>
 
 #include <geode/geometry/basic_objects/polygon.hpp>
 #include <geode/geometry/point.hpp>
@@ -54,6 +56,68 @@ namespace
 {
     constexpr std::array< const char*, 1 > SHP_DRIVERS{ "ESRI Shapefile" };
 
+    geode::index_t announced_nb_features( OGRLayer& layer )
+    {
+        // Without forcing, a layer returns -1 when counting needs a scan
+        return static_cast< geode::index_t >(
+            std::max( layer.GetFeatureCount( FALSE ), GIntBig{ 0 } ) );
+    }
+
+    geode::index_t announced_nb_features( GDALDataset& dataset )
+    {
+        geode::index_t nb_features{ 0 };
+        for( auto* layer : dataset.GetLayers() )
+        {
+            nb_features += announced_nb_features( *layer );
+        }
+        return nb_features;
+    }
+
+    /*!
+     * One step per feature announced by the layers. Features read beyond
+     * the announced count of their layer do not step, and the steps left by
+     * a layer reading fewer features, or skipped, are added when the layer
+     * ends: the logger always ends with all its steps.
+     */
+    class FeatureProgress
+    {
+    public:
+        explicit FeatureProgress( GDALDataset& dataset )
+            : logger_{ geode::Logger::LEVEL::trace,
+                  "Reading shapefile features",
+                  announced_nb_features( dataset ) }
+        {
+        }
+
+        void start_layer( OGRLayer& layer )
+        {
+            complete_layer();
+            nb_layer_remaining_ = announced_nb_features( layer );
+        }
+
+        void complete_layer()
+        {
+            if( nb_layer_remaining_ != 0 )
+            {
+                logger_.increment( nb_layer_remaining_ );
+                nb_layer_remaining_ = 0;
+            }
+        }
+
+        void increment()
+        {
+            if( nb_layer_remaining_ != 0 )
+            {
+                nb_layer_remaining_--;
+                logger_.increment();
+            }
+        }
+
+    private:
+        geode::ProgressLogger logger_;
+        geode::index_t nb_layer_remaining_{ 0 };
+    };
+
     class SHPInputImpl : public geode::detail::GDALFile
     {
     public:
@@ -66,23 +130,25 @@ namespace
 
         void read_file()
         {
+            FeatureProgress progress{ dataset() };
             for( auto* layer : dataset().GetLayers() )
             {
+                progress.start_layer( *layer );
                 const auto type = wkbFlatten( layer->GetGeomType() );
                 if( type == OGRwkbGeometryType::wkbPoint
                     || type == OGRwkbGeometryType::wkbMultiPoint )
                 {
-                    create_corner( *layer );
+                    create_corner( *layer, progress );
                 }
                 else if( type == OGRwkbGeometryType::wkbLineString
                          || type == OGRwkbGeometryType::wkbMultiLineString )
                 {
-                    create_line( *layer );
+                    create_line( *layer, progress );
                 }
                 else if( type == OGRwkbGeometryType::wkbPolygon
                          || type == OGRwkbGeometryType::wkbMultiPolygon )
                 {
-                    create_surface( *layer );
+                    create_surface( *layer, progress );
                 }
                 else
                 {
@@ -90,13 +156,15 @@ namespace
                         layer->GetGeomType() );
                 }
             }
+            progress.complete_layer();
         }
 
     private:
-        void create_corner( OGRLayer& layer )
+        void create_corner( OGRLayer& layer, FeatureProgress& progress )
         {
             for( const auto& feature : layer )
             {
+                progress.increment();
                 const auto* geometry = feature->GetGeometryRef();
                 if( geometry == nullptr )
                 {
@@ -137,13 +205,14 @@ namespace
                 { corner.component_id(), 0 }, builder_.create_unique_vertex() );
         }
 
-        void create_line( OGRLayer& layer )
+        void create_line( OGRLayer& layer, FeatureProgress& progress )
         {
             const auto& id = builder_.add_line();
             const auto& line = section_.line( id );
             builder_.set_line_name( line, layer.GetName() );
             for( const auto& feature : layer )
             {
+                progress.increment();
                 const auto* geometry = feature->GetGeometryRef();
                 if( geometry == nullptr )
                 {
@@ -230,13 +299,14 @@ namespace
             return start;
         }
 
-        void create_surface( OGRLayer& layer )
+        void create_surface( OGRLayer& layer, FeatureProgress& progress )
         {
             const auto& id = builder_.add_surface();
             const auto& surface = section_.surface( id );
             builder_.set_surface_name( surface, layer.GetName() );
             for( const auto& feature : layer )
             {
+                progress.increment();
                 const auto* geometry = feature->GetGeometryRef();
                 if( geometry == nullptr )
                 {
