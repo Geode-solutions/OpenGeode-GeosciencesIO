@@ -105,6 +105,8 @@
 #include <geode/geosciences_io/model/internal/ogs_vtu.hpp>
 #include <geode/geosciences_io/model/internal/simulation_regions.hpp>
 
+#include "progress_operation_recorder.hpp"
+
 namespace
 {
     pugi::xml_document load_xml( const std::string& filename )
@@ -1395,8 +1397,12 @@ void test_ogs_bulk_mesh()
     add_constant_boundary( model, east_surfaces( model ),
         geode::PHYSICAL_PROPERTY_NAME::boundary_pressure, 1e7 );
     std::filesystem::remove_all( "ogs_bulk_mesh" );
-    geode::BRepOgsSimulator{}.write_inputs(
-        model, single_phase_problem( 0. ), "ogs_bulk_mesh" );
+    {
+        const geode::test::EveryOperationEvent every_event;
+        geode::BRepOgsSimulator{}.write_inputs(
+            model, single_phase_problem( 0. ), "ogs_bulk_mesh" );
+        geode::test::check_progress_operation( "Exporting OGS project" );
+    }
     const std::string bulk{ "ogs_bulk_mesh/ogs_bulk_mesh.vtu" };
     check( absl::StrContains(
                vtu_array_tag( bulk, "MaterialIDs" ), "type=\"Int32\"" ),
@@ -3959,6 +3965,7 @@ int main()
     try
     {
         geode::OpenGeodeGeosciencesIOModelLibrary::initialize();
+        geode::test::RecordingClient::register_client();
         test_ogs_mesh_file();
         test_ogs_structural_model_regions();
         test_ogs_rules_process();

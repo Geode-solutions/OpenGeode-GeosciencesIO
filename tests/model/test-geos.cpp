@@ -69,6 +69,8 @@
 
 #include <geode/geosciences_io/model/helpers/geos_simulator.hpp>
 
+#include "progress_operation_recorder.hpp"
+
 #include <absl/strings/str_split.h>
 #include <geode/geometry/bounding_box.hpp>
 #include <geode/geometry/point.hpp>
@@ -316,8 +318,12 @@ void test_uniform_variable_boundary_condition()
     const auto surfaces = east_surfaces( model );
     add_boundary_condition< geode::VariableAttribute >( model, surfaces,
         geode::PHYSICAL_PROPERTY_NAME::boundary_pressure, "pressure", 1e7 );
-    geode::BRepGeosSimulator{}.write_inputs(
-        model, single_phase_problem(), "picasso_uniform" );
+    {
+        const geode::test::EveryOperationEvent every_event;
+        geode::BRepGeosSimulator{}.write_inputs(
+            model, single_phase_problem(), "picasso_uniform" );
+        geode::test::check_progress_operation( "Exporting GEOS simulation" );
+    }
     const auto xml =
         read_file( "picasso_uniform/picasso_uniform_simulation.xml" );
     geode::OpenGeodeGeosciencesIOModelException::test(
@@ -2403,6 +2409,7 @@ int main()
     try
     {
         geode::OpenGeodeGeosciencesIOModelLibrary::initialize();
+        geode::test::RecordingClient::register_client();
         test_well_perforation_boxes();
         test_constant_block_properties();
         test_structural_model_block_without_unit();
