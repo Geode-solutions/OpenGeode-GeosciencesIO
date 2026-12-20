@@ -225,6 +225,7 @@ namespace
             mesh.nb_vertices() == 4 && mesh.nb_polygons() == 1,
             "Polygon hole should not create overlapping polygons" );
     }
+
     void test_progress()
     {
         const auto filename = write_shapefile( "shp_progress", wkbPolygon,

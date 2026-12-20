@@ -1853,8 +1853,28 @@ void test_well_perforation_boxes()
     geode::BRepGeosSimulator simulator;
     simulator.add_well_perforations( *inside, "inside" );
     simulator.add_well_perforations( *outside, "outside" );
-    simulator.write_inputs(
-        model, single_phase_problem(), "large_coordinates" );
+    {
+        const geode::test::EveryOperationEvent every_event;
+        {
+            geode::ProgressLogger operation{ geode::ProgressLogger::root,
+                geode::Logger::LEVEL::info, "Test operation", 1 };
+            simulator.write_inputs(
+                model, single_phase_problem(), "large_coordinates" );
+            operation.increment();
+        }
+        // The well files are written after the last cancellation point of
+        // the export: no logger may be opened for them.
+        for( const auto& operation : geode::test::RecordingClient::take() )
+        {
+            geode::OpenGeodeGeosciencesIOModelException::test(
+                absl::c_none_of( operation.loggers,
+                    []( const geode::ProgressNode& logger ) {
+                        return absl::StartsWith( logger.message, "Saving " );
+                    } ),
+                "[Test] Well files should be written without progress "
+                "logger" );
+        }
+    }
     const auto xml =
         read_file( "large_coordinates/large_coordinates_simulation.xml" );
     geode::OpenGeodeGeosciencesIOModelException::test(

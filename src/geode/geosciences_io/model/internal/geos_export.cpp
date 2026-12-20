@@ -46,6 +46,7 @@
 
 #include <geode/basic/attribute_manager.hpp>
 #include <geode/basic/constant_attribute.hpp>
+#include <geode/basic/detail/geode_output_impl.hpp>
 #include <geode/basic/filename.hpp>
 #include <geode/basic/logger.hpp>
 #include <geode/basic/mapping.hpp>
@@ -1100,7 +1101,10 @@ namespace geode::internal
         {
             const auto file = absl::StrCat( this->files_directory(), "/",
                 this->prefix(), "_well", well_id, ".vtp" );
-            save_point_set( *well, file );
+            // Written without ProgressLogger: no cancellation point may
+            // follow the start of file writing (see run()).
+            detail::geode_object_output_without_progress<
+                PointSetOutputFactory< 3 > >( "PointSet3D", *well, file );
             well_id++;
         }
     }
