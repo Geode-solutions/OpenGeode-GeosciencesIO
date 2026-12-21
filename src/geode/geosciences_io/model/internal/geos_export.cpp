@@ -45,6 +45,7 @@
 #include <absl/types/span.h>
 
 #include <geode/basic/attribute_manager.hpp>
+#include <geode/basic/cancellation.hpp>
 #include <geode/basic/constant_attribute.hpp>
 #include <geode/basic/filename.hpp>
 #include <geode/basic/logger.hpp>
@@ -333,16 +334,24 @@ namespace geode::internal
     template < typename Model >
     void GeosExporterImpl< Model >::prepare_export()
     {
+        Cancellation::check();
         solid_.emplace( this->model(), region_definitions_, "[GeosSimulator]" );
+        Cancellation::check();
         initialize_surface_cells( nb_solid_regions() );
+        Cancellation::check();
         transfer_physical_properties();
+        Cancellation::check();
         transfer_boundary_conditions();
         if( this->problem().solid_mechanics() )
         {
+            Cancellation::check();
             transfer_mechanics_properties();
+            Cancellation::check();
             transfer_mechanics_boundary_conditions();
         }
+        Cancellation::check();
         compute_well_boxes();
+        Cancellation::check();
         prepare_simulation();
     }
 

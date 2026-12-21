@@ -664,7 +664,7 @@ namespace geode::internal
                                    nb_loadable_elements( *omf ) )
                                / static_cast< double >( nb_elements ) };
         }
-        catch( ... )
+        catch( const std::exception& )
         {
             return Percentage{ 0 };
         }
