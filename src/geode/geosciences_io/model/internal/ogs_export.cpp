@@ -1569,9 +1569,10 @@ namespace geode::internal
             add_cell_attribute(
                 cells, "initial_stress", initial_stress_.value() );
         }
+        // OGS crashes on String arrays
         const auto written = save_simulation_vtu(
             absl::StrCat( this->files_directory(), "/", bulk_file() ), bulk(),
-            {}, cells );
+            {}, cells, VTU_FIELD_DATA_STRINGS::bytes );
         OpenGeodeGeosciencesIOModelException::check_exception( written, nullptr,
             OpenGeodeException::TYPE::internal, OGS_CONTEXT,
             " Cannot write the bulk mesh of type ", bulk().type_name().get() );

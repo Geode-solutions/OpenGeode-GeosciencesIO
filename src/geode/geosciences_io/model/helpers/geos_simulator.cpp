@@ -110,9 +110,9 @@ namespace
                             "heat_source_block", "heat_source_times",
                             "heat_source_powers" } );
         // checker check_source_terms
-        geode::internal::remove_parameters(
-            parameters, std::array< std::string_view, 3 >{ "source_well",
-                            "source_component", "source_rate" } );
+        geode::internal::remove_parameters( parameters,
+            std::array< std::string_view, 4 >{ "source_well",
+                "source_component", "source_times", "source_rates" } );
     }
 
     void adjust_flow(
