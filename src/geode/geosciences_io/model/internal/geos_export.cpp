@@ -1081,8 +1081,8 @@ namespace geode::internal
     {
         const auto file_vtu =
             absl::StrCat( this->files_directory(), "/", solid_file() );
-        if( !save_simulation_vtu(
-                file_vtu, solid_->mesh(), surface_cells_, cell_attributes ) )
+        if( !save_simulation_vtu( file_vtu, solid_->mesh(), surface_cells_,
+                cell_attributes, VTU_FIELD_DATA_STRINGS::text ) )
         {
             throw OpenGeodeGeosciencesIOModelException{ nullptr,
                 OpenGeodeException::TYPE::data,

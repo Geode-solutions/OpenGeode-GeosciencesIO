@@ -36,11 +36,16 @@ namespace geode
 namespace geode
 {
     /*!
-     * Applies a Petrel well tops file (BEGIN HEADER ... END HEADER with at
-     * least the columns Well, Surface and MD) to Wells.
-     * Each top is matched by name with the Well of its Well column: the Well
-     * gets a Corner at the measured depth of the top, in a Horizon named
-     * after the Surface (created if needed). The measured depth of the top is
+     * Apply a Petrel well tops file (BEGIN HEADER ... END HEADER with at
+     * least the columns Well, Surface and MD) to the Wells: each top is
+     * matched by name with the Well of its Well column and becomes a Corner
+     * at its measured depth in a Horizon named after the Surface (created if
+     * needed). Tops of unknown Wells, without a valid measured depth or
+     * outside the abscissa range of their Well are skipped with a warning.
+     * The Wells with tops are rebuilt (name, logs, geographic CRS, Horizons
+     * and StratigraphicUnits are kept).
+     *
+     * The measured depth of the top is
      * taken as the abscissa of the Well, which is exact for the Wells read
      * with their measured depth (.dev, .wl, LAS, CSV drillholes, Petrel well
      * heads) unless the reader fell back to the polyline length (measured
@@ -49,17 +54,17 @@ namespace geode
      * .dat or .txt points without MD, JSON drillholes), the top is placed at
      * that length, which is shorter than the measured depth on curved
      * holes.
-     * A Well with tops is rebuilt from its trajectory to insert the Corners:
-     * its name, logs, geographic CRS, Horizons and StratigraphicUnits are kept.
+     * A Well with tops is rebuilt from its trajectory to insert the Corners.
      * The logs are the double attributes of its first Line; a Line without
-     * one of them gets NaN values for it.
-     * Tops of Wells that are not in the given Wells (warned in the order of
-     * the well names), without valid measured depth, shallower than the first
-     * abscissa of the Well or deeper than its last abscissa are skipped with
-     * a warning.
+     * one of them gets NaN values for it. The tops of unknown Wells are
+     * warned in the order of the well names.
      * @param[in] wells The Wells to complete, consumed.
      * @param[in] filename The Petrel well tops file.
      * @return The Wells in the input order, completed when they have tops.
+     * @exception OpenGeodeException if the file cannot be opened, has no
+     * BEGIN HEADER ... END HEADER block, a row has not as many values as the
+     * header has columns, the columns Well, Surface or MD are missing, or a
+     * Well with tops has no Line (data error)
      */
     [[nodiscard]] std::vector< Well >
         opengeode_geosciencesio_model_api apply_petrel_well_tops(

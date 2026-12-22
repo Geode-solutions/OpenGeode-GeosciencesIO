@@ -164,13 +164,13 @@ def thermal_problem():
     output = geosciences.OutputSettings()
     output.frequency = 5e4
     builder.set_output(output)
-    builder.add_heat_source(geosciences.HeatSource("probe", None, [], [150.0]))
+    builder.add_heat_source(geosciences.HeatSource("probe", None, [geosciences.TimedPower(0.0, 150.0)]))
     return problem
 
 
 def with_well(problem, well):
     geosciences.PhysicalProblemBuilder(problem).add_source_term(
-        geosciences.SourceTerm(well, "water", 1.0)
+        geosciences.SourceTerm(well, "water", [geosciences.RateStep(0.0, 1.0)])
     )
     return problem
 

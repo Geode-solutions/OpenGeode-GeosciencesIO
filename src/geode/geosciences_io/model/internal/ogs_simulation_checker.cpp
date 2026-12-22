@@ -415,7 +415,11 @@ namespace
                         "well ", OGS_NAME_RULE );
                 }
                 // The Nodal source term is on the pressure only
-                if( is_thermal && source.rate > 0 )
+                if( is_thermal
+                    && absl::c_any_of(
+                        source.rates, []( const geode::RateStep& step ) {
+                            return step.rate > 0;
+                        } ) )
                 {
                     report_.add_warning( SIMULATION_CHECK_STAGE::simulator,
                         geode::internal::source_term_subject( source.well ),

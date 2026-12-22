@@ -236,10 +236,19 @@ def thermo_hydro_mechanics_problem(model, block_id):
     rock.reference_pressure = 0.0
     builder.set_material(material_id=rock_id, material=rock)
     builder.add_heat_source(
-        geosciences.HeatSource(name="canister", block=block_id, times=[], powers=[1000.0])
+        geosciences.HeatSource(
+            name="canister", block=block_id, powers=[geosciences.TimedPower(0.0, 1000.0)]
+        )
     )
     builder.add_heat_source(
-        geosciences.HeatSource(name="probe", block=None, times=[0.0, 1e4], powers=[150.0, 100.0])
+        geosciences.HeatSource(
+            name="probe",
+            block=None,
+            powers=[
+                geosciences.TimedPower(0.0, 150.0),
+                geosciences.TimedPower(1e4, 100.0),
+            ],
+        )
     )
     return problem
 

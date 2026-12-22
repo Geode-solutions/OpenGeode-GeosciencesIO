@@ -120,9 +120,9 @@ namespace
                 "capillary_pressure_values",
                 "OGS: strictly decreasing with the water saturation" );
             // checker check_two_phase
-            geode::internal::remove_parameters(
-                parameters, std::array< std::string_view, 3 >{ "source_well",
-                                "source_component", "source_rate" } );
+            geode::internal::remove_parameters( parameters,
+                std::array< std::string_view, 4 >{ "source_well",
+                    "source_component", "source_times", "source_rates" } );
             // checker check_boundary_conditions refuses the gas fraction,
             // check_properties ignores the
             // oil one
@@ -146,11 +146,14 @@ namespace
                 // checker check_source_terms
                 geode::internal::add_parameter_note(
                     parameters, "source_well", OGS_NAME_NOTE );
+                // ogs_project_writer.cpp output_times
+                geode::internal::add_parameter_note( parameters, "source_times",
+                    "OGS: the results are also written at each rate change" );
                 if( simulation.thermal )
                 {
                     // checker check_source_terms
                     geode::internal::add_parameter_note( parameters,
-                        "source_rate",
+                        "source_rates",
                         "OGS injects the fluid at the local temperature" );
                 }
             }

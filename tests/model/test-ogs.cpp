@@ -46,6 +46,7 @@
 #include <absl/container/flat_hash_set.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
 
 #include <geode/basic/attribute_manager.hpp>
 #include <geode/basic/constant_attribute.hpp>
@@ -80,6 +81,8 @@
 #include <geode/model/mixin/core/surface.hpp>
 #include <geode/model/representation/builder/brep_builder.hpp>
 #include <geode/model/representation/io/brep_input.hpp>
+
+#include <geode/io/mesh/detail/vtk_crs.hpp>
 
 #include <geode/geosciences/explicit/mixin/core/stratigraphic_unit.hpp>
 #include <geode/geosciences/explicit/representation/builder/structural_model_builder.hpp>
@@ -1114,8 +1117,8 @@ void test_ogs_ignored_heat_source_points()
     auto problem = thermal_problem();
     geode::PhysicalProblemBuilder builder{ problem };
     builder.add_heat_source(
-        { "canister", ( *model.blocks().begin() ).id(), {}, { 1000. } } );
-    builder.add_heat_source( { "probe", std::nullopt, {}, { 150. } } );
+        { "canister", ( *model.blocks().begin() ).id(), { { 0., 1000. } } } );
+    builder.add_heat_source( { "probe", std::nullopt, { { 0., 150. } } } );
     const geode::OpenGeodePointSet3D points;
     geode::BRepOgsSimulator simulator;
     simulator.add_heat_source_points( points, "probe" );
@@ -1152,8 +1155,8 @@ void test_ogs_heat_source_checks()
     auto problem = thermal_problem();
     geode::PhysicalProblemBuilder builder{ problem };
     builder.add_heat_source(
-        { "canister", ( *model.blocks().begin() ).id(), {}, { 1000. } } );
-    builder.add_heat_source( { "probe", std::nullopt, {}, { 150. } } );
+        { "canister", ( *model.blocks().begin() ).id(), { { 0., 1000. } } } );
+    builder.add_heat_source( { "probe", std::nullopt, { { 0., 150. } } } );
     const geode::OpenGeodePointSet3D points;
     geode::BRepOgsSimulator simulator;
     simulator.add_heat_source_points( points, "other" );
@@ -1169,7 +1172,7 @@ void test_ogs_heat_source_checks()
         absl::StrCat( "Given heat source points:\n", given.string() ) );
     auto invalid = thermal_problem();
     geode::PhysicalProblemBuilder{ invalid }.add_heat_source(
-        { "bad name", std::nullopt, {}, { 150. } } );
+        { "bad name", std::nullopt, { { 0., 150. } } } );
     check_refused( invalid, model, "Heat source \"bad name\"" );
 }
 
@@ -1212,7 +1215,7 @@ void test_ogs_checker_refusals()
     {
         auto problem = two_phase_problem();
         geode::PhysicalProblemBuilder{ problem }.add_source_term(
-            { "well", "water", 1. } );
+            { "well", "water", { { 0., 1. } } } );
         check_refused( problem, model, "source terms" );
     }
     {
@@ -1299,7 +1302,7 @@ void test_ogs_invalid_names()
     check_refused( problem, model, "a b" );
     material.name = "rock";
     builder.set_material( problem.materials().begin()->first, material );
-    builder.add_source_term( { "w/1", "water", 1. } );
+    builder.add_source_term( { "w/1", "water", { { 0., 1. } } } );
     check_refused( problem, model, "w/1" );
 }
 
@@ -1414,6 +1417,44 @@ void test_ogs_bulk_mesh()
         "One material gives one MaterialID" );
     check( boundary_files( "ogs_bulk_mesh", "boundary_pressure" ).size() == 1,
         "One boundary mesh per uniform boundary_pressure group" );
+}
+
+// OGS crashes on the FieldData arrays which are not numeric
+void test_ogs_crs_field_data()
+{
+    auto model = load_picasso();
+    add_constant_boundary( model, east_surfaces( model ),
+        geode::PHYSICAL_PROPERTY_NAME::boundary_pressure, 1e7 );
+    std::filesystem::remove_all( "ogs_crs" );
+    geode::BRepOgsSimulator{}.write_inputs(
+        model, single_phase_problem( 0. ), "ogs_crs" );
+    auto content = read_file( "ogs_crs/ogs_crs.vtu" );
+    // The raw AppendedData is not XML: parse only what is before it
+    content.resize( content.find( "<AppendedData" ) );
+    content.append( "</VTKFile>" );
+    pugi::xml_document document;
+    check( static_cast< bool >(
+               document.load_buffer( content.data(), content.size() ) ),
+        "The bulk mesh header must be valid XML" );
+    const auto field_data =
+        document.select_node( "//UnstructuredGrid/FieldData" ).node();
+    const auto arrays = field_data.children();
+    check( std::distance( arrays.begin(), arrays.end() ) == 1,
+        "The bulk mesh must keep its active CRS only" );
+    const auto active_crs = *arrays.begin();
+    check( std::string_view{ active_crs.name() } == "DataArray"
+               && std::string_view{ active_crs.attribute( "type" ).value() }
+                      == "UInt8",
+        "The active CRS must be stored as bytes" );
+    check( active_crs.attribute( "Name" ).value()
+               == geode::detail::ACTIVE_CRS_FIELD_DATA,
+        "The active CRS array must keep its name" );
+    check( active_crs.attribute( "NumberOfTuples" ).as_uint()
+               == ascii_values< int >( active_crs ).size(),
+        "The active CRS must have one tuple per byte" );
+    check( geode::detail::read_ascii_string_array( active_crs )
+               == std::vector< std::string >{ "CRS3D_points" },
+        "OpenGeode-IO must read the active CRS" );
 }
 
 void test_ogs_boundary_meshes()
@@ -1743,7 +1784,7 @@ void test_ogs_wells_rates()
     }
     auto problem = single_phase_problem( 0. );
     geode::PhysicalProblemBuilder{ problem }.add_source_term(
-        { "injector", "water", 3. } );
+        { "injector", "water", { { 0., 3. } } } );
     std::filesystem::remove_all( "ogs_wells" );
     geode::BRepOgsSimulator simulator;
     simulator.add_well_perforations( well, "injector" );
@@ -1820,13 +1861,178 @@ std::unique_ptr< geode::PointSet3D > well_perforations(
     return well;
 }
 
+// A 3 vertex injector and a 1 vertex producer
+pugi::xml_document export_rate_schedule( std::string_view name,
+    const geode::Schedule& schedule,
+    absl::Span< const geode::SourceTerm > sources )
+{
+    const auto model = picasso_with_boundary();
+    auto problem = single_phase_problem( 0. );
+    geode::PhysicalProblemBuilder builder{ problem };
+    builder.set_schedule( schedule );
+    for( const auto& source : sources )
+    {
+        builder.add_source_term( source );
+    }
+    std::filesystem::remove_all( name );
+    geode::BRepOgsSimulator simulator;
+    const auto injector = well_perforations( model, { 0, 100, 200 } );
+    const auto producer = well_perforations( model, { 50 } );
+    simulator.add_well_perforations( *injector, "injector" );
+    simulator.add_well_perforations( *producer, "producer" );
+    simulator.add_well_perforations( *producer, "steady" );
+    const auto outside = geode::PointSet3D::create();
+    geode::PointSetBuilder3D::create( *outside )
+        ->create_point( geode::Point3D{ { 1e6, 1e6, 1e6 } } );
+    simulator.add_well_perforations( *outside, "outside" );
+    simulator.write_inputs( model, problem, name );
+    return load_xml( absl::StrCat( name, "/", name, ".prj" ) );
+}
+
+std::vector< double > real_list( const pugi::xml_node& node )
+{
+    std::vector< double > values;
+    for( const auto token :
+        absl::StrSplit( node.text().get(), ' ', absl::SkipEmpty() ) )
+    {
+        values.push_back( std::stod( std::string{ token } ) );
+    }
+    return values;
+}
+
+pugi::xml_node source_rate(
+    const pugi::xml_document& project, std::string_view well_mesh )
+{
+    return parameter(
+        project, select_text( project, absl::StrCat( "//source_term[mesh='",
+                                           well_mesh, "']/parameter" ) ) );
+}
+
+void test_ogs_source_rate_schedule()
+{
+    const std::array< geode::SourceTerm, 4 > sources{
+        geode::SourceTerm{ "injector", "water",
+            { { 0., 9. }, { 3e4, 0. }, { 7e4, 3. }, { 2e5, 6. } } },
+        geode::SourceTerm{ "producer", "water", { { 0., -1. }, { 3e4, -2. } } },
+        // No rate change, and no vertex in the model
+        geode::SourceTerm{ "steady", "water", { { 0., -3. }, { 1e4, -3. } } },
+        geode::SourceTerm{ "outside", "water", { { 0., -1. }, { 2e4, -2. } } }
+    };
+    auto project = export_rate_schedule(
+        "ogs_source_schedule", { 0., 1e5, 1e3, 1e4 }, sources );
+    const auto rate =
+        source_rate( project, "ogs_source_schedule_well_injector" );
+    check( text( rate.child( "type" ) ) == "CurveScaled",
+        "A rate schedule is a CurveScaled parameter" );
+    const auto scale = parameter( project, text( rate.child( "parameter" ) ) );
+    check( text( scale.child( "type" ) ) == "Constant"
+               && std::fabs(
+                      std::stod( text( scale.child( "value" ) ) ) - 1. / 3. )
+                      <= 1e-12,
+        "The rates are split evenly over the well vertices" );
+    const auto curve =
+        select( project, absl::StrCat( "//curves/curve[name='",
+                             text( rate.child( "curve" ) ), "']" ) );
+    check( real_list( curve.child( "values" ) )
+               == std::vector< double >{ 9., 9., 0., 0., 3., 3., 6. },
+        "The curve holds each rate until the next time" );
+    const auto coords = real_list( curve.child( "coords" ) );
+    const std::vector< double > expected{ 0., 30000.03, 30000.06, 70000.03,
+        70000.06, 200000.1, 200000.2 };
+    check( absl::c_equal( coords, expected,
+               []( double value, double reference ) {
+                   return std::fabs( value - reference ) <= 1e-9 * reference;
+               } ),
+        "Each rate starts just after its time" );
+    check( project.select_nodes( "//curves/curve" ).size() == 3,
+        "One curve per exported source" );
+    // Both wells change at 3e4 s, and the change at 2e5 s is after the end
+    check( real_list( select( project, "//output/fixed_output_times" ) )
+               == std::vector< double >{ 3e4, 5e4, 7e4, 1e5 },
+        "A time step ends at each rate change of the simulation" );
+}
+
+void test_ogs_source_single_time()
+{
+    const std::array< geode::SourceTerm, 1 > sources{ geode::SourceTerm{
+        "injector", "water", { { 0., 3. } } } };
+    auto project = export_rate_schedule(
+        "ogs_source_single", { 0., 1e5, 1e3, 1e4 }, sources );
+    const auto rate = source_rate( project, "ogs_source_single_well_injector" );
+    check( text( rate.child( "type" ) ) == "Constant"
+               && std::stod( text( rate.child( "value" ) ) ) == 1.
+               && project.select_nodes( "//curves" ).empty(),
+        "A single rate is constant" );
+}
+
+// 1e-6 s is lost by rounding at these times
+void test_ogs_source_large_times()
+{
+    const std::array< geode::SourceTerm, 1 > sources{ geode::SourceTerm{
+        "injector", "water", { { 0., 9. }, { 3e10, 0. }, { 3.1e10, 3. } } } };
+    const auto project = export_rate_schedule(
+        "ogs_source_large", { 0., 1e11, 1e6, 1e9 }, sources );
+    const auto coords = real_list( select( project, "//curves/curve/coords" ) );
+    check( coords.size() == 5 && coords[1] > 3e10 && coords[3] > 3.1e10
+               && std::adjacent_find(
+                      coords.begin(), coords.end(), std::greater_equal<>{} )
+                      == coords.end(),
+        "The rates should start after large times" );
+}
+
+std::vector< geode::RateStep > unit_rates( const std::vector< double >& times )
+{
+    std::vector< geode::RateStep > rates;
+    for( const auto time : times )
+    {
+        rates.push_back( { time, 1. } );
+    }
+    return rates;
+}
+
+void check_short_stages( std::string_view name,
+    const geode::Schedule& schedule,
+    const std::vector< double >& times )
+{
+    const std::array< geode::SourceTerm, 1 > sources{ geode::SourceTerm{
+        "injector", "water", unit_rates( times ) } };
+    const auto project = export_rate_schedule( name, schedule, sources );
+    const auto coords = real_list( select( project, "//curves/curve/coords" ) );
+    check( coords.size() == 2 * times.size() - 1
+               && std::adjacent_find(
+                      coords.begin(), coords.end(), std::greater_equal<>{} )
+                      == coords.end(),
+        absl::StrCat( name, ": the curve times should increase" ) );
+    for( const auto change : geode::Range{ 1, times.size() } )
+    {
+        check( coords[2 * change - 1] > times[change]
+                   && coords[2 * change] < times[change] + 1.,
+            absl::StrCat( name, ": each rate starts just after its time" ) );
+    }
+}
+
+void test_ogs_source_short_stages()
+{
+    check_short_stages(
+        "ogs_source_short_last", { 0., 1e10 + 5000., 1e6, 1e9 }, { 0., 1e10 } );
+    check_short_stages( "ogs_source_long_history", { 0., 1e5, 1e3, 1e4 },
+        { -1e10, -10., 100. } );
+    // Stages of 20 minutes after one million years
+    constexpr double START{ 3.15576e13 };
+    check_short_stages( "ogs_source_late_stages",
+        { START, START + 3600., 100., 400. },
+        { START, START + 1200., START + 2400. } );
+}
+
 void test_ogs_ht_source_terms()
 {
     const auto model = picasso_with_boundary();
     auto problem = thermal_problem();
     geode::PhysicalProblemBuilder builder{ problem };
-    builder.add_source_term( { "injector", "water", 1. } );
-    builder.add_source_term( { "producer", "water", -1. } );
+    builder.add_source_term(
+        { "injector", "water", { { 0., -1. }, { 10., 2. } } } );
+    builder.add_source_term(
+        { "producer", "water", { { 0., -1. }, { 10., -2. } } } );
     const auto injector = well_perforations( model, { 0, 100 } );
     const auto producer = well_perforations( model, { 200 } );
     geode::BRepOgsSimulator simulator;
@@ -3455,7 +3661,7 @@ void test_ogs_heat_source_points()
     const auto model = picasso_with_boundary();
     auto problem = thermal_problem();
     geode::PhysicalProblemBuilder{ problem }.add_heat_source(
-        { "probe", std::nullopt, {}, { 150. } } );
+        { "probe", std::nullopt, { { 0., 150. } } } );
     std::filesystem::remove_all( "ogs_heat_points" );
     const auto points = well_perforations( model, { 0, 100, 200 } );
     geode::BRepOgsSimulator simulator;
@@ -3506,7 +3712,7 @@ void test_ogs_heat_source_block_volume()
     const auto model = grid_brep();
     auto problem = thermal_problem();
     geode::PhysicalProblemBuilder{ problem }.add_heat_source(
-        { "canister", ( *model.blocks().begin() ).id(), {}, { 1000. } } );
+        { "canister", ( *model.blocks().begin() ).id(), { { 0., 1000. } } } );
     const auto project = export_project( model, problem, "ogs_heat_block" );
     const auto source =
         temperature_source( project, "ogs_heat_block_heat_canister" );
@@ -3567,7 +3773,7 @@ void test_ogs_heat_source_skewed_block()
     const auto model = skewed_hexahedron_brep();
     auto problem = thermal_problem();
     geode::PhysicalProblemBuilder{ problem }.add_heat_source(
-        { "canister", ( *model.blocks().begin() ).id(), {}, { 300. } } );
+        { "canister", ( *model.blocks().begin() ).id(), { { 0., 300. } } } );
     const auto project = export_project( model, problem, "ogs_heat_skewed" );
     const auto source =
         temperature_source( project, "ogs_heat_skewed_heat_canister" );
@@ -3582,8 +3788,9 @@ void test_ogs_heat_source_table()
 {
     const auto model = grid_brep();
     auto problem = thermal_problem();
-    geode::PhysicalProblemBuilder{ problem }.add_heat_source( { "decay",
-        ( *model.blocks().begin() ).id(), { 0., 3.15e7 }, { 1837., 1545. } } );
+    geode::PhysicalProblemBuilder{ problem }.add_heat_source(
+        { "decay", ( *model.blocks().begin() ).id(),
+            { { 0., 1837. }, { 3.15e7, 1545. } } } );
     const auto project = export_project( model, problem, "ogs_heat_table" );
     const auto source =
         temperature_source( project, "ogs_heat_table_heat_decay" );
@@ -3602,6 +3809,23 @@ void test_ogs_heat_source_table()
     check( text( curve.child( "coords" ) ) == "0 31500000"
                && text( curve.child( "values" ) ) == "1837 1545",
         "The curve gives the powers (W) at the times (s)" );
+}
+
+void test_ogs_heat_source_single_power()
+{
+    const auto model = grid_brep();
+    auto problem = thermal_problem();
+    // The time of a single power does not matter
+    geode::PhysicalProblemBuilder{ problem }.add_heat_source(
+        { "steady", ( *model.blocks().begin() ).id(), { { 10., 300. } } } );
+    const auto project = export_project( model, problem, "ogs_heat_single" );
+    const auto source =
+        temperature_source( project, "ogs_heat_single_heat_steady" );
+    check( text( parameter( project, text( source.child( "parameter" ) ) )
+                   .child( "type" ) )
+                   == "Constant"
+               && project.select_nodes( "//curves" ).empty(),
+        "A single power is constant" );
 }
 
 // Removing a material or a heat source keeps the ids of the others: the
@@ -3657,10 +3881,10 @@ void test_ogs_removed_items()
     auto thermal = thermal_problem();
     geode::PhysicalProblemBuilder thermal_builder{ thermal };
     const auto& grid_block = ( *grid.blocks().begin() ).id();
-    thermal_builder.add_heat_source( { "a", grid_block, {}, { 100. } } );
-    const auto removed_heat =
-        thermal_builder.add_heat_source( { "b", grid_block, {}, { 200. } } );
-    thermal_builder.add_heat_source( { "c", grid_block, {}, { 300. } } );
+    thermal_builder.add_heat_source( { "a", grid_block, { { 0., 100. } } } );
+    const auto removed_heat = thermal_builder.add_heat_source(
+        { "b", grid_block, { { 0., 200. } } } );
+    thermal_builder.add_heat_source( { "c", grid_block, { { 0., 300. } } } );
     thermal_builder.remove_heat_source( removed_heat );
     const auto heat_project =
         export_project( grid, thermal, "ogs_removed_heat" );
@@ -3689,7 +3913,7 @@ void test_ogs_heat_source_points_missing()
     const auto model = picasso_with_boundary();
     auto problem = thermal_problem();
     geode::PhysicalProblemBuilder{ problem }.add_heat_source(
-        { "probe", std::nullopt, {}, { 150. } } );
+        { "probe", std::nullopt, { { 0., 150. } } } );
     const auto refused = [&problem, &model]( std::string_view name,
                              const geode::PointSet3D* points,
                              std::string_view expected ) {
@@ -3727,7 +3951,7 @@ void test_ogs_thm_heat_source()
     auto model = mechanics_picasso( true );
     auto problem = thermo_hydro_mechanics_problem();
     geode::PhysicalProblemBuilder{ problem }.add_heat_source(
-        { "canister", ( *model.blocks().begin() ).id(), {}, { 1000. } } );
+        { "canister", ( *model.blocks().begin() ).id(), { { 0., 1000. } } } );
     const auto project = export_project( model, problem, "ogs_thm_heat" );
     check( text( temperature_source( project, "ogs_thm_heat_heat_canister" )
                    .child( "type" ) )
@@ -3808,7 +4032,7 @@ void test_ogs_simulator_refused()
     geode::BRepOgsSimulator simulator;
     auto heat_problem = thermal_problem();
     geode::PhysicalProblemBuilder{ heat_problem }.add_heat_source(
-        { "probe", std::nullopt, {}, { 150. } } );
+        { "probe", std::nullopt, { { 0., 150. } } } );
     const auto no_points = simulator.check( model, heat_problem );
     check( !no_points.is_simulable()
                && absl::StrContains( no_points.string(),
@@ -3820,7 +4044,7 @@ void test_ogs_simulator_refused()
 
     auto well_problem = single_phase_problem( 4.5e-10 );
     geode::PhysicalProblemBuilder{ well_problem }.add_source_term(
-        { "W1", "water", 1. } );
+        { "W1", "water", { { 0., 1. } } } );
     const auto no_well = simulator.check( model, well_problem );
     check( !no_well.is_simulable()
                && absl::StrContains(
@@ -3877,7 +4101,7 @@ void test_ogs_simulator_geometry_refused()
     const auto model = picasso_with_boundary();
     auto problem = thermal_problem();
     geode::PhysicalProblemBuilder{ problem }.add_heat_source(
-        { "probe", std::nullopt, {}, { 150. } } );
+        { "probe", std::nullopt, { { 0., 150. } } } );
     auto outside = geode::PointSet3D::create();
     geode::PointSetBuilder3D::create( *outside )
         ->create_point( geode::Point3D{ { -1e6, -1e6, -1e6 } } );
@@ -3987,6 +4211,7 @@ int main()
         test_ogs_unsupported_cells();
         test_ogs_invalid_names();
         test_ogs_bulk_mesh();
+        test_ogs_crs_field_data();
         test_ogs_boundary_meshes();
         test_ogs_well_mesh();
         test_ogs_regular_grid();
@@ -3995,6 +4220,10 @@ int main()
         test_ogs_permeability_field();
         test_ogs_compressible_fluid();
         test_ogs_wells_rates();
+        test_ogs_source_rate_schedule();
+        test_ogs_source_single_time();
+        test_ogs_source_large_times();
+        test_ogs_source_short_stages();
         test_ogs_ht_missing_thermal();
         test_ogs_ht_source_terms();
         test_ogs_initial_pressure();
@@ -4028,6 +4257,7 @@ int main()
         test_ogs_heat_source_block_volume();
         test_ogs_heat_source_skewed_block();
         test_ogs_heat_source_table();
+        test_ogs_heat_source_single_power();
         test_ogs_heat_source_points_missing();
         test_ogs_removed_items();
         test_ogs_thm_heat_source();

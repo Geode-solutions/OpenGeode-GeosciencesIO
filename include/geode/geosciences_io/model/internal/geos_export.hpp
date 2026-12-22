@@ -82,13 +82,14 @@ namespace geode::internal
 
 namespace geode::internal
 {
-    /// GEOS cell regions of the model: one per Block, then one per
-    /// BlockCollection
+    /// GEOS cell regions of the model: one per Block for a BRep; for a
+    /// StructuralModel, one per StratigraphicUnit (merging its Blocks) and one
+    /// per Block of no StratigraphicUnit; then one per BlockCollection
     [[nodiscard]] SimulationRegions geos_simulator_regions( const BRep& model );
 
-    /// GEOS cell regions of the model: one per StratigraphicUnit (merging its
-    /// Blocks), one per Block of no StratigraphicUnit, then one per
-    /// BlockCollection
+    /// GEOS cell regions of the model: one per Block for a BRep; for a
+    /// StructuralModel, one per StratigraphicUnit (merging its Blocks) and one
+    /// per Block of no StratigraphicUnit; then one per BlockCollection
     [[nodiscard]] SimulationRegions geos_simulator_regions(
         const StructuralModel& model );
 

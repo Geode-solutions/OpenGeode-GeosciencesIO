@@ -46,19 +46,23 @@ namespace geode
 namespace geode
 {
     /*!
-     * GEOS simulator: checks PhysicalProblems on models and writes their GEOS
-     * input files (deck, mesh, well perforation boxes, tables). It does not
-     * run GEOS.
-     * With write_inputs( model, problem, directory ), run GEOS in the
-     * directory with
-     *     geosx -i <prefix>_simulation.xml
-     * where <prefix> is the stem of the directory: its last path element
-     * without extension, once the path is lexically normalized ("." and ".."
+     * GEOS simulator: checks PhysicalProblems on the model and writes their
+     * GEOS input files (deck, mesh, well perforation boxes, tables); it does
+     * not run GEOS. After write_inputs( model, problem, directory ), run GEOS
+     * in the directory with
+     * @verbatim
+         geosx -i <prefix>_simulation.xml
+       @endverbatim
+     * where \<prefix\> is the stem of the directory: its last path element
+     * without extension, once the path is lexically normalized ('.' and '..'
      * resolved) and its trailing separator removed. GEOS writes the results
-     * in the same directory, in vtkOutput.pvd.
+     * in the same directory, in vtkOutput.pvd. GEOS has no energy source
+     * term: it takes no heat source points. supported_simulations, parameters
+     * and check give the GEOS ones.
+     *
      * A StructuralModel is exported with one GEOS region per
-     * StratigraphicUnit: a material or initial condition must be given on the
-     * StratigraphicUnit, not on its Blocks.
+     * StratigraphicUnit: a material or an initial condition must be given on
+     * the StratigraphicUnit, not on its Blocks.
      */
     template < typename Model >
     class opengeode_geosciencesio_model_api GeosSimulator final
@@ -67,6 +71,7 @@ namespace geode
         OPENGEODE_DISABLE_COPY( GeosSimulator );
 
     public:
+        /// Build a simulator without well perforations
         GeosSimulator();
         GeosSimulator( GeosSimulator&& other ) noexcept;
         GeosSimulator& operator=( GeosSimulator&& other ) noexcept;
@@ -85,11 +90,14 @@ namespace geode
             const SimulationDescription& simulation ) const final;
 
         /*!
-         * Adds the perforations of the well with this name, used by the
-         * SourceTerms on this well. The points are kept by reference: they
-         * must outlive the simulator.
-         * Throws a data error if the name is empty, already added, or contains
-         * whitespace, a comma or a brace (GEOS list separators).
+         * Add the perforations of the well with this name, used by the
+         * SourceTerms on this well (perforations outside the model are
+         * ignored with a warning). The points are not copied: the simulator
+         * reads them in write_inputs, so the changes made to them until then
+         * are seen, and they must outlive the simulator.
+         * @exception OpenGeodeException if the name is empty, already added,
+         * or contains whitespace, a comma or a brace, the GEOS list
+         * separators (data error)
          */
         void add_well_perforations(
             const PointSet3D& well_perforations, std::string_view name );
@@ -104,14 +112,16 @@ namespace geode
             const Model& model, const PhysicalProblem& problem ) const final;
 
         /*!
-         * Writes the GEOS input files of the problem on the model in the
-         * directory (created if needed), prefixed by the directory name (see
+         * Write the GEOS input files of the problem on the model in the
+         * directory (created if needed), prefixed by the directory stem (see
          * the class documentation), with the wells added to the simulator.
-         * Throws a data error with the report of check( model, problem ) if
-         * the problem is not simulable: the directory is then not created.
-         * It may still throw a data error on geometry issues found while
-         * meshing (see check), before creating the directory.
-         * Warnings of the report are logged.
+         * The warnings of the report of check( model, problem ) are logged.
+         * @exception OpenGeodeException if the problem cannot be simulated,
+         * with the report of check( model, problem ): the directory is then
+         * not created (data error)
+         * @exception OpenGeodeException on geometry issues found while
+         * meshing, which check does not see: no directory is created either
+         * (data error)
          */
         void write_inputs( const Model& model,
             const PhysicalProblem& problem,
