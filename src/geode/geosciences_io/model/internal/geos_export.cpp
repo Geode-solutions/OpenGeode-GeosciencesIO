@@ -45,11 +45,12 @@
 #include <absl/types/span.h>
 
 #include <geode/basic/attribute_manager.hpp>
-#include <geode/basic/cancellation.hpp>
 #include <geode/basic/constant_attribute.hpp>
+#include <geode/basic/detail/geode_output_impl.hpp>
 #include <geode/basic/filename.hpp>
 #include <geode/basic/logger.hpp>
 #include <geode/basic/mapping.hpp>
+#include <geode/basic/progress_logger.hpp>
 #include <geode/basic/range.hpp>
 #include <geode/basic/variable_attribute.hpp>
 
@@ -293,7 +294,11 @@ namespace geode::internal
     template < typename Model >
     void GeosExporterImpl< Model >::run()
     {
-        prepare_export();
+        // One step per preparation phase. Writing the files is not a step:
+        // the last cancellation point must precede any file writing.
+        ProgressLogger progress{ Logger::LEVEL::debug,
+            "Exporting GEOS simulation", 8 };
+        prepare_export( progress );
         write_files();
     }
 
@@ -332,27 +337,31 @@ namespace geode::internal
     }
 
     template < typename Model >
-    void GeosExporterImpl< Model >::prepare_export()
+    void GeosExporterImpl< Model >::prepare_export( ProgressLogger& progress )
     {
-        Cancellation::check();
         solid_.emplace( this->model(), region_definitions_, "[GeosSimulator]" );
-        Cancellation::check();
+        progress.increment();
         initialize_surface_cells( nb_solid_regions() );
-        Cancellation::check();
+        progress.increment();
         transfer_physical_properties();
-        Cancellation::check();
+        progress.increment();
         transfer_boundary_conditions();
+        progress.increment();
         if( this->problem().solid_mechanics() )
         {
-            Cancellation::check();
             transfer_mechanics_properties();
-            Cancellation::check();
+            progress.increment();
             transfer_mechanics_boundary_conditions();
+            progress.increment();
         }
-        Cancellation::check();
+        else
+        {
+            progress.increment( 2 );
+        }
         compute_well_boxes();
-        Cancellation::check();
+        progress.increment();
         prepare_simulation();
+        progress.increment();
     }
 
     template < typename Model >
@@ -369,6 +378,8 @@ namespace geode::internal
         const auto& polygons_mapping =
             solid_->mappings().surface_polygons_mapping;
         auto region_id = first_surface_region_id;
+        ProgressLogger logger{ Logger::LEVEL::debug, "Collecting surface cells",
+            this->model().nb_surfaces() };
         for( const auto& surface : this->model().surfaces() )
         {
             index_t nb_skipped_polygons{ 0 };
@@ -400,6 +411,7 @@ namespace geode::internal
             }
             surface_regions_.emplace( surface.id(), region_id );
             region_id++;
+            logger.increment();
         }
     }
 
@@ -1089,7 +1101,10 @@ namespace geode::internal
         {
             const auto file = absl::StrCat( this->files_directory(), "/",
                 this->prefix(), "_well", well_id, ".vtp" );
-            save_point_set( *well, file );
+            // Written without ProgressLogger: no cancellation point may
+            // follow the start of file writing (see run()).
+            detail::geode_object_output_without_progress<
+                PointSetOutputFactory< 3 > >( "PointSet3D", *well, file );
             well_id++;
         }
     }

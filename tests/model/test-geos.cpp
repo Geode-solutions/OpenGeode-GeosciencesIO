@@ -71,6 +71,8 @@
 
 #include <geode/geosciences_io/model/helpers/geos_simulator.hpp>
 
+#include "../progress_operation_recorder.hpp"
+
 #include <absl/strings/str_split.h>
 #include <geode/geometry/bounding_box.hpp>
 #include <geode/geometry/point.hpp>
@@ -318,8 +320,10 @@ void test_uniform_variable_boundary_condition()
     const auto surfaces = east_surfaces( model );
     add_boundary_condition< geode::VariableAttribute >( model, surfaces,
         geode::PHYSICAL_PROPERTY_NAME::boundary_pressure, "pressure", 1e7 );
-    geode::BRepGeosSimulator{}.write_inputs(
-        model, single_phase_problem(), "picasso_uniform" );
+    geode::test::check_export_progress( "Exporting GEOS simulation", [&] {
+        geode::BRepGeosSimulator{}.write_inputs(
+            model, single_phase_problem(), "picasso_uniform" );
+    } );
     const auto xml =
         read_file( "picasso_uniform/picasso_uniform_simulation.xml" );
     geode::OpenGeodeGeosciencesIOModelException::test(
@@ -1851,8 +1855,28 @@ void test_well_perforation_boxes()
     geode::BRepGeosSimulator simulator;
     simulator.add_well_perforations( *inside, "inside" );
     simulator.add_well_perforations( *outside, "outside" );
-    simulator.write_inputs(
-        model, single_phase_problem(), "large_coordinates" );
+    {
+        const geode::test::EveryOperationEvent every_event;
+        {
+            geode::ProgressLogger operation{ geode::ProgressLogger::root,
+                geode::Logger::LEVEL::info, "Test operation", 1 };
+            simulator.write_inputs(
+                model, single_phase_problem(), "large_coordinates" );
+            operation.increment();
+        }
+        // The well files are written after the last cancellation point of
+        // the export: no logger may be opened for them.
+        for( const auto& operation : geode::test::RecordingClient::take() )
+        {
+            geode::OpenGeodeGeosciencesIOModelException::test(
+                absl::c_none_of( operation.loggers,
+                    []( const geode::ProgressNode& logger ) {
+                        return absl::StartsWith( logger.message, "Saving " );
+                    } ),
+                "[Test] Well files should be written without progress "
+                "logger" );
+        }
+    }
     const auto xml =
         read_file( "large_coordinates/large_coordinates_simulation.xml" );
     geode::OpenGeodeGeosciencesIOModelException::test(
@@ -2606,6 +2630,7 @@ int main()
     try
     {
         geode::OpenGeodeGeosciencesIOModelLibrary::initialize();
+        geode::test::RecordingClient::register_client();
         test_well_perforation_boxes();
         test_constant_block_properties();
         test_structural_model_block_without_unit();

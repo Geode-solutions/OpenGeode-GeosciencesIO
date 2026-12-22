@@ -58,6 +58,7 @@ namespace pugi
 namespace geode
 {
     FORWARD_DECLARATION_DIMENSION_CLASS( PointSet );
+    class ProgressLogger;
     FORWARD_DECLARATION_DIMENSION_CLASS( SolidMesh );
     ALIAS_3D( PointSet );
     ALIAS_3D( SolidMesh );
@@ -112,7 +113,7 @@ namespace geode::internal
         void run();
 
     private:
-        void prepare_export();
+        void prepare_export( ProgressLogger& progress );
         void write_files() const;
 
         [[nodiscard]] index_t nb_solid_regions() const;

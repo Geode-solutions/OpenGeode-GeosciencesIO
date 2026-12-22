@@ -36,6 +36,8 @@
 #include <geode/mesh/io/hybrid_solid_input.hpp>
 #include <geode/mesh/io/hybrid_solid_output.hpp>
 
+#include "../progress_operation_recorder.hpp"
+
 void check_solid( const geode::HybridSolid3D& solid,
     geode::index_t nb_polyhedra,
     geode::index_t nb_vertices )
@@ -225,12 +227,23 @@ void test_inactive_cells()
         1, 8 );
 }
 
+void test_progress()
+{
+    const auto filename = absl::StrCat( geode::DATA_PATH,
+        "Simple20x20x5_Fault.", geode::internal::GRDECLInput::extension() );
+    geode::test::check_io_progress(
+        "Loading HybridSolid3D", "Reading GRDECL grid", 4, [&filename] {
+            check_file( filename, 20 * 20 * 5, 21 * 6 * ( 21 + 1 ) );
+        } );
+}
+
 int main()
 {
     try
     {
         geode::OpenGeodeGeosciencesIOMeshLibrary::initialize();
         geode::Logger::set_level( geode::Logger::LEVEL::trace );
+        geode::test::RecordingClient::register_client();
         check_file( absl::StrCat( geode::DATA_PATH, "Simple20x20x5_Fault.",
                         geode::internal::GRDECLInput::extension() ),
 
@@ -247,6 +260,7 @@ int main()
         test_include();
         test_collapsed_pillar();
         test_inactive_cells();
+        test_progress();
         geode::Logger::info( "[TEST SUCCESS]" );
 
         return 0;

@@ -36,8 +36,8 @@
 #include <pugixml.hpp>
 
 #include <geode/basic/attribute_manager.hpp>
-#include <geode/basic/cancellation.hpp>
 #include <geode/basic/logger.hpp>
+#include <geode/basic/progress_logger.hpp>
 #include <geode/basic/range.hpp>
 #include <geode/basic/variable_attribute.hpp>
 
@@ -647,29 +647,33 @@ namespace geode::internal
     template < typename Model >
     void OgsExporterImpl< Model >::run()
     {
-        prepare_export();
+        // One step per preparation phase. Writing the files is not a step:
+        // the last cancellation point must precede any file writing.
+        ProgressLogger progress{ Logger::LEVEL::debug, "Exporting OGS project",
+            8 };
+        prepare_export( progress );
         write_files();
     }
 
     template < typename Model >
-    void OgsExporterImpl< Model >::prepare_export()
+    void OgsExporterImpl< Model >::prepare_export( ProgressLogger& progress )
     {
-        Cancellation::check();
         build_bulk();
-        Cancellation::check();
+        progress.increment();
         orient_bulk();
-        Cancellation::check();
+        progress.increment();
         compute_material_ids();
-        Cancellation::check();
+        progress.increment();
         transfer_cell_properties();
-        Cancellation::check();
+        progress.increment();
         build_boundary_meshes();
-        Cancellation::check();
+        progress.increment();
         build_well_meshes();
-        Cancellation::check();
+        progress.increment();
         build_heat_source_meshes();
-        Cancellation::check();
+        progress.increment();
         compute_initial_values();
+        progress.increment();
     }
 
     template < typename Model >
@@ -1174,14 +1178,22 @@ namespace geode::internal
             surface_indices_.emplace( surface.id(), surfaces_.size() );
             surfaces_.emplace_back( surface );
         }
-        for( const auto property : ogs_boundary_properties( process() ) )
+        // One step per boundary property, the mechanics ones being one step
+        const auto ogs_process = process();
+        const auto properties = ogs_boundary_properties( ogs_process );
+        const auto has_mechanics = has_displacement( ogs_process );
+        ProgressLogger logger{ Logger::LEVEL::debug, "Building boundary meshes",
+            static_cast< index_t >( properties.size() )
+                + ( has_mechanics ? 1 : 0 ) };
+        for( const auto property : properties )
         {
             build_boundary_meshes( property );
+            logger.increment();
         }
-        const auto ogs_process = process();
-        if( has_displacement( ogs_process ) )
+        if( has_mechanics )
         {
             build_mechanics_boundary_meshes();
+            logger.increment();
         }
     }
 

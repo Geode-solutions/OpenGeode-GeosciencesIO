@@ -51,6 +51,7 @@
 namespace geode
 {
     FORWARD_DECLARATION_DIMENSION_CLASS( SolidMesh );
+    class ProgressLogger;
     FORWARD_DECLARATION_DIMENSION_CLASS( Surface );
     ALIAS_3D( SolidMesh );
     ALIAS_3D( Surface );
@@ -108,7 +109,7 @@ namespace geode::internal
         void run();
 
     private:
-        void prepare_export();
+        void prepare_export( ProgressLogger& progress );
 
         void write_files() const;
 

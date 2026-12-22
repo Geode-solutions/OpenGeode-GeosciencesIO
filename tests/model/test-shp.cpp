@@ -46,6 +46,8 @@
 
 #include <geode/geosciences_io/model/common.hpp>
 
+#include "../progress_operation_recorder.hpp"
+
 namespace
 {
     std::string write_shapefile( std::string_view name,
@@ -223,6 +225,20 @@ namespace
             mesh.nb_vertices() == 4 && mesh.nb_polygons() == 1,
             "Polygon hole should not create overlapping polygons" );
     }
+
+    void test_progress()
+    {
+        const auto filename = write_shapefile( "shp_progress", wkbPolygon,
+            { "POLYGON ((0 0,1 0,1 1,0 0))", "",
+                "POLYGON ((0 0,1 1,0 1,0 0))" } );
+        geode::test::check_io_progress(
+            "Loading Section", "Reading shapefile features", 3, [&filename] {
+                const auto section = geode::load_one(
+                    geode::load_section( filename ), filename );
+                geode::OpenGeodeGeosciencesIOModelException::test(
+                    section.nb_surfaces() == 1, "Wrong number of surfaces" );
+            } );
+    }
     void test_additional_files()
     {
         const auto shz_files = geode::section_additional_files(
@@ -244,6 +260,7 @@ int main()
     try
     {
         geode::OpenGeodeGeosciencesIOModelLibrary::initialize();
+        geode::test::RecordingClient::register_client();
         const auto section_filename =
             absl::StrCat( geode::DATA_PATH, "toulouse.shz" );
         const auto section = geode::load_one(
@@ -272,6 +289,7 @@ int main()
         test_null_geometries();
         test_polygon_holes();
         test_additional_files();
+        test_progress();
 
         geode::Logger::info( "TEST SUCCESS" );
         return 0;
