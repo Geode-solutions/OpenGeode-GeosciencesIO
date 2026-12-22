@@ -73,7 +73,7 @@ StructuralModelSimulator of opengeode_geosciences. They write the input files
 of a PhysicalProblem on a model for GEOS or OpenGeoSys 6 (OGS); they do not run
 the simulator. Their lifecycle:
 
-1. Build the simulator; supported_simulations() gives the simulations it runs
+1. Build the simulator; supported_simulations() gives the Simulations it runs
    and parameters(simulation) the ParameterDescriptions to fill for one of
    them (simulation is a SimulationDescription of opengeode_geosciences).
 2. Give it the PointSet3D of the wells used by the SourceTerms
@@ -93,7 +93,7 @@ the simulator. Their lifecycle:
     >>> simulator = opengeode_geosciencesio.BRepOgsSimulator()
     >>> isinstance(simulator, opengeode_geosciences.BRepSimulator)
     True
-    >>> "multiphase_poromechanics" in simulator.supported_simulations()
+    >>> opengeode_geosciences.Simulation.multiphase_poromechanics in simulator.supported_simulations()
     False
     >>> hasattr(opengeode_geosciencesio.BRepGeosSimulator, "add_heat_source_points")
     False

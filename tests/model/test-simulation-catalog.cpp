@@ -722,7 +722,7 @@ namespace
     class DefaultSimulator : public geode::BRepSimulator
     {
     public:
-        [[nodiscard]] absl::Span< const std::string_view >
+        [[nodiscard]] absl::Span< const geode::SIMULATION >
             supported_simulations() const override
         {
             return {};
@@ -755,13 +755,13 @@ namespace
     }
 
     Parameters simulator_parameters(
-        std::string_view simulator, std::string_view simulation )
+        std::string_view simulator, geode::SIMULATION simulation )
     {
         return simulator_of( simulator )
             .parameters( geode::simulation_description( simulation ) );
     }
 
-    bool supports( std::string_view simulator, std::string_view simulation )
+    bool supports( std::string_view simulator, geode::SIMULATION simulation )
     {
         return absl::c_linear_search(
             simulator_of( simulator ).supported_simulations(), simulation );
@@ -770,9 +770,9 @@ namespace
     Parameters pair_parameters( std::string_view simulator,
         const geode::SimulationDescription& simulation )
     {
-        if( supports( simulator, simulation.name ) )
+        if( supports( simulator, simulation.type ) )
         {
-            return simulator_parameters( simulator, simulation.name );
+            return simulator_parameters( simulator, simulation.type );
         }
         return default_parameters( simulation );
     }
@@ -786,11 +786,11 @@ namespace
         add_properties( model, parameters );
         auto problem = minimal_problem( simulation, parameters, model );
         set_solver_options( problem, simulator, parameters );
-        check( geode::simulation_of( problem ) == simulation.name,
+        check( geode::simulation_of( problem ) == simulation.type,
             absl::StrCat( pair, " minimal problem is not a ", simulation.name,
                 " problem" ) );
         const auto report = simulator_of( simulator ).check( model, problem );
-        if( supports( simulator, simulation.name ) )
+        if( supports( simulator, simulation.type ) )
         {
             check( report.is_simulable(),
                 absl::StrCat( pair, " minimal problem should be simulable:\n",
@@ -823,13 +823,13 @@ namespace
         {
             for( const auto& simulation : geode::simulations() )
             {
-                if( !supports( simulator, simulation.name ) )
+                if( !supports( simulator, simulation.type ) )
                 {
                     continue;
                 }
                 const auto pair = pair_name( simulator, simulation.name );
                 const auto parameters =
-                    simulator_parameters( simulator, simulation.name );
+                    simulator_parameters( simulator, simulation.type );
                 check_parameters(
                     parameters, default_parameters( simulation ), pair );
                 check_solver_options( parameters, pair );
@@ -843,29 +843,35 @@ namespace
         check_simulator( OGS );
         for( const auto& simulation : geode::simulations() )
         {
-            check( supports( GEOS, simulation.name ),
+            check( supports( GEOS, simulation.type ),
                 absl::StrCat( "GEOS should support ", simulation.name ) );
         }
-        for( const auto* name : { "single_phase_flow",
-                 "thermal_single_phase_flow", "multiphase_flow",
-                 "solid_mechanics", "poromechanics", "thermal_poromechanics" } )
+        for( const auto simulation : { geode::SIMULATION::single_phase_flow,
+                 geode::SIMULATION::thermal_single_phase_flow,
+                 geode::SIMULATION::multiphase_flow,
+                 geode::SIMULATION::solid_mechanics,
+                 geode::SIMULATION::poromechanics,
+                 geode::SIMULATION::thermal_poromechanics } )
         {
-            check( supports( OGS, name ),
-                absl::StrCat( "OGS should support ", name ) );
+            check( supports( OGS, simulation ),
+                absl::StrCat( "OGS should support ",
+                    geode::simulation_description( simulation ).name ) );
         }
-        for( const auto* name :
-            { "thermal_multiphase_flow", "multiphase_poromechanics",
-                "thermal_multiphase_poromechanics" } )
+        for( const auto simulation :
+            { geode::SIMULATION::thermal_multiphase_flow,
+                geode::SIMULATION::multiphase_poromechanics,
+                geode::SIMULATION::thermal_multiphase_poromechanics } )
         {
-            check( !supports( OGS, name ),
-                absl::StrCat( "OGS should not support ", name ) );
+            check( !supports( OGS, simulation ),
+                absl::StrCat( "OGS should not support ",
+                    geode::simulation_description( simulation ).name ) );
         }
     }
 
     void test_geos_adjustments()
     {
-        const auto thermal_multiphase =
-            simulator_parameters( "geos", "thermal_multiphase_flow" );
+        const auto thermal_multiphase = simulator_parameters(
+            "geos", geode::SIMULATION::thermal_multiphase_flow );
         check( options( thermal_multiphase, "fluid_type" )
                    == std::vector< std::string >{ "Co2BrineFluid" },
             "GEOS thermal multiphase fluid should be Co2BrineFluid only" );
@@ -881,7 +887,7 @@ namespace
             "GEOS thermal boundary temperature should mention the boundary "
             "pressure" );
         const auto multiphase =
-            simulator_parameters( "geos", "multiphase_flow" );
+            simulator_parameters( "geos", geode::SIMULATION::multiphase_flow );
         check( has_option( multiphase, "fluid_type", "DeadOilFluid" ),
             "GEOS isothermal multiphase should keep DeadOilFluid" );
         check( has( multiphase, "source_times" )
@@ -892,12 +898,12 @@ namespace
                    && absl::StrContains( temperature.description, "same" ),
             "GEOS isothermal multiphase needs the same initial temperature "
             "everywhere" );
-        check(
-            !has( simulator_parameters( "geos", "thermal_single_phase_flow" ),
-                "heat_source_name" ),
+        check( !has( simulator_parameters(
+                         "geos", geode::SIMULATION::thermal_single_phase_flow ),
+                   "heat_source_name" ),
             "GEOS thermal single phase should have no heat source" );
-        check( has_option(
-                   simulator_parameters( "geos", "multiphase_poromechanics" ),
+        check( has_option( simulator_parameters( "geos",
+                               geode::SIMULATION::multiphase_poromechanics ),
                    "fluid_type", "DeadOilFluid" ),
             "GEOS multiphase poromechanics should keep DeadOilFluid" );
     }
@@ -905,7 +911,7 @@ namespace
     void test_ogs_adjustments()
     {
         const auto multiphase =
-            simulator_parameters( "ogs", "multiphase_flow" );
+            simulator_parameters( "ogs", geode::SIMULATION::multiphase_flow );
         check( options( multiphase, "fluid_type" )
                    == std::vector< std::string >{ "DeadOilFluid" },
             "OGS multiphase fluid should be DeadOilFluid only" );
@@ -933,7 +939,8 @@ namespace
                    && !has( multiphase, "output_restart" ),
             "OGS should have no boundary temperature without temperature, "
             "nor restart" );
-        const auto thm = simulator_parameters( "ogs", "thermal_poromechanics" );
+        const auto thm = simulator_parameters(
+            "ogs", geode::SIMULATION::thermal_poromechanics );
         const auto& grain_density = get( thm, "grain_density" );
         check( grain_density.mandatory && grain_density.minimum
                    && !grain_density.minimum->inclusive,
@@ -945,12 +952,13 @@ namespace
         check( absl::StrContains( get( thm, "convergence/reltols" ).description,
                    "PerComponentDeltaX" ),
             "OGS THM reltols should name its convergence criterion" );
-        check( !get( simulator_parameters( "ogs", "poromechanics" ),
+        check( !get( simulator_parameters(
+                         "ogs", geode::SIMULATION::poromechanics ),
                    "grain_density" )
                    .mandatory,
             "OGS HM should not need a grain density" );
         const auto single_phase =
-            simulator_parameters( "ogs", "single_phase_flow" );
+            simulator_parameters( "ogs", geode::SIMULATION::single_phase_flow );
         check( has( single_phase, "source_times" )
                    && has( single_phase, "source_rates" ),
             "OGS single phase flow should keep source terms" );

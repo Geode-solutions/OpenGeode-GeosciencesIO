@@ -78,7 +78,7 @@ namespace geode
         ~GeosSimulator() final;
 
         /// Every simulation of the catalogue
-        [[nodiscard]] absl::Span< const std::string_view >
+        [[nodiscard]] absl::Span< const SIMULATION >
             supported_simulations() const final;
 
         /*!

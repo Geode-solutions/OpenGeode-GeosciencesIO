@@ -219,16 +219,16 @@ namespace geode
     GeosSimulator< Model >::~GeosSimulator() = default;
 
     template < typename Model >
-    absl::Span< const std::string_view >
+    absl::Span< const SIMULATION >
         GeosSimulator< Model >::supported_simulations() const
     {
         static const auto supported = [] {
-            std::vector< std::string_view > names;
+            std::vector< SIMULATION > result;
             for( const auto& simulation : simulations() )
             {
-                names.push_back( simulation.name );
+                result.push_back( simulation.type );
             }
-            return names;
+            return result;
         }();
         return supported;
     }

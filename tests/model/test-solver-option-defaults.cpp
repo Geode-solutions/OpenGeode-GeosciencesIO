@@ -71,7 +71,7 @@ namespace
     // The solver option parameters the catalogue lists for a pair, with the
     // defaults the writer of the simulator uses
     Parameters solver_parameters(
-        std::string_view simulator, std::string_view simulation )
+        std::string_view simulator, geode::SIMULATION simulation )
     {
         Parameters result;
         for( auto& parameter : simulator_of( simulator )
@@ -183,11 +183,11 @@ namespace
     {
         for( const auto& simulation : geode::simulations() )
         {
-            check_options( solver_parameters( "geos", simulation.name ),
+            check_options( solver_parameters( "geos", simulation.type ),
                 absl::StrCat( "geos ", simulation.name ) );
         }
         const auto single_phase =
-            solver_parameters( "geos", "single_phase_flow" );
+            solver_parameters( "geos", geode::SIMULATION::single_phase_flow );
         const std::string_view flow{ "geos single_phase_flow" };
         check_default( single_phase, flow, "nonlinear/newtonTol", 1e-6 );
         check_default(
@@ -201,13 +201,14 @@ namespace
         check_missing( single_phase, flow, "linear/krylovTol" );
         check( single_phase.size() == 5,
             "GEOS single_phase_flow should list 5 defaults" );
-        check( same_options(
-                   solver_parameters( "geos", "thermal_single_phase_flow" ),
+        check( same_options( solver_parameters( "geos",
+                                 geode::SIMULATION::thermal_single_phase_flow ),
                    single_phase ),
             "GEOS thermal_single_phase_flow should have the defaults of "
             "single_phase_flow" );
 
-        const auto multiphase = solver_parameters( "geos", "multiphase_flow" );
+        const auto multiphase =
+            solver_parameters( "geos", geode::SIMULATION::multiphase_flow );
         const std::string_view two_phase{ "geos multiphase_flow" };
         check_default( multiphase, two_phase, "linear/solverType",
             std::string{ "fgmres" } );
@@ -217,7 +218,8 @@ namespace
         check_default( multiphase, two_phase, "nonlinear/maxTimeStepCuts",
             std::int64_t{ 10 } );
 
-        const auto mechanics = solver_parameters( "geos", "solid_mechanics" );
+        const auto mechanics =
+            solver_parameters( "geos", geode::SIMULATION::solid_mechanics );
         const std::string_view solid{ "geos solid_mechanics" };
         check_default( mechanics, solid, "nonlinear/newtonTol", 1e-6 );
         check_default(
@@ -229,7 +231,8 @@ namespace
             std::string{ "amg" } );
         check_default( mechanics, solid, "linear/krylovTol", 1e-8 );
 
-        const auto poromechanics = solver_parameters( "geos", "poromechanics" );
+        const auto poromechanics =
+            solver_parameters( "geos", geode::SIMULATION::poromechanics );
         const std::string_view coupled{ "geos poromechanics" };
         check_default(
             poromechanics, coupled, "poromechanicsNonlinear/newtonTol", 1e-6 );
@@ -247,7 +250,8 @@ namespace
         check_missing( poromechanics, coupled, "linear/solverType" );
 
         check_default(
-            solver_parameters( "geos", "thermal_multiphase_poromechanics" ),
+            solver_parameters(
+                "geos", geode::SIMULATION::thermal_multiphase_poromechanics ),
             "geos thermal_multiphase_poromechanics",
             "poromechanicsLinear/krylovTol", 1e-5 );
     }
@@ -258,11 +262,12 @@ namespace
             simulator_of( "ogs" ).supported_simulations() )
         {
             check_options( solver_parameters( "ogs", simulation ),
-                absl::StrCat( "ogs ", simulation ) );
+                absl::StrCat( "ogs ",
+                    geode::simulation_description( simulation ).name ) );
         }
 
         const auto liquid_flow =
-            solver_parameters( "ogs", "single_phase_flow" );
+            solver_parameters( "ogs", geode::SIMULATION::single_phase_flow );
         const std::string_view flow{ "ogs single_phase_flow" };
         check_default(
             liquid_flow, flow, "nonlinear/type", std::string{ "Picard" } );
@@ -279,7 +284,8 @@ namespace
         check_missing( liquid_flow, flow, "time_stepping/type" );
         check_missing( liquid_flow, flow, "time_stepping/initial_dt" );
 
-        const auto ht = solver_parameters( "ogs", "thermal_single_phase_flow" );
+        const auto ht = solver_parameters(
+            "ogs", geode::SIMULATION::thermal_single_phase_flow );
         const std::string_view thermal{ "ogs thermal_single_phase_flow" };
         check_default( ht, thermal, "nonlinear/type", std::string{ "Picard" } );
         check_default( ht, thermal, "nonlinear/max_iter", std::int64_t{ 50 } );
@@ -287,7 +293,8 @@ namespace
             ht, thermal, "convergence/reltols", Numbers{ 1e-10, 1e-10 } );
         check_missing( ht, thermal, "convergence/abstols" );
 
-        const auto two_phase = solver_parameters( "ogs", "multiphase_flow" );
+        const auto two_phase =
+            solver_parameters( "ogs", geode::SIMULATION::multiphase_flow );
         const std::string_view multiphase{ "ogs multiphase_flow" };
         check_default(
             two_phase, multiphase, "nonlinear/type", std::string{ "Newton" } );
@@ -301,7 +308,7 @@ namespace
             Integers{ 1, 4, 10 } );
 
         const auto small_deformation =
-            solver_parameters( "ogs", "solid_mechanics" );
+            solver_parameters( "ogs", geode::SIMULATION::solid_mechanics );
         const std::string_view solid{ "ogs solid_mechanics" };
         check_default( small_deformation, solid, "nonlinear/type",
             std::string{ "Newton" } );
@@ -316,7 +323,8 @@ namespace
         check_default( small_deformation, solid, "time_stepping/multiplier",
             Numbers{ 2, 1, 0.5 } );
 
-        const auto hm = solver_parameters( "ogs", "poromechanics" );
+        const auto hm =
+            solver_parameters( "ogs", geode::SIMULATION::poromechanics );
         const std::string_view coupled{ "ogs poromechanics" };
         check_default( hm, coupled, "nonlinear/max_iter", std::int64_t{ 50 } );
         check_default(
@@ -330,7 +338,8 @@ namespace
         check_default(
             hm, coupled, "linear/solver_type", std::string{ "SparseLU" } );
 
-        const auto thm = solver_parameters( "ogs", "thermal_poromechanics" );
+        const auto thm = solver_parameters(
+            "ogs", geode::SIMULATION::thermal_poromechanics );
         const std::string_view thermal_coupled{ "ogs thermal_poromechanics" };
         check_default(
             thm, thermal_coupled, "convergence/abstols", Numbers( 5, 1e-15 ) );
