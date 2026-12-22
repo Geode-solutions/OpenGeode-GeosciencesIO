@@ -2452,8 +2452,8 @@ void test_geos_simulator()
     const auto problem = single_phase_problem();
     const geode::BRepGeosSimulator simulator;
     geode::OpenGeodeGeosciencesIOModelException::test(
-        absl::c_linear_search(
-            simulator.supported_simulations(), "single_phase_flow" ),
+        absl::c_linear_search( simulator.supported_simulations(),
+            geode::SIMULATION::single_phase_flow ),
         "[Test] The GEOS simulator should support single_phase_flow" );
     const auto report = simulator.check( model, problem );
     geode::OpenGeodeGeosciencesIOModelException::test( report.is_simulable(),

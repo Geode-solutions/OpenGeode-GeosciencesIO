@@ -3960,8 +3960,8 @@ void test_ogs_simulator()
     const auto model = picasso_with_boundary();
     const auto problem = single_phase_problem( 4.5e-10 );
     const geode::BRepOgsSimulator simulator;
-    check( absl::c_linear_search(
-               simulator.supported_simulations(), "single_phase_flow" ),
+    check( absl::c_linear_search( simulator.supported_simulations(),
+               geode::SIMULATION::single_phase_flow ),
         "The OGS simulator should support single_phase_flow" );
     const auto report = simulator.check( model, problem );
     check( report.is_simulable() && report.simulator() == "OGS",

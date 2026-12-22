@@ -562,13 +562,13 @@ namespace geode::internal
         {
             return OGS_PROCESS::small_deformation;
         }
-        const auto simulation_name = simulation_of( problem );
-        if( !simulation_name )
+        const auto simulation = simulation_of( problem );
+        if( !simulation )
         {
             return std::nullopt;
         }
         const auto process = ogs_simulation_process(
-            simulation_description( simulation_name.value() ) );
+            simulation_description( simulation.value() ) );
         if( !process )
         {
             return std::nullopt;

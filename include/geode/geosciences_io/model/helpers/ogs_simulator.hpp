@@ -73,7 +73,7 @@ namespace geode
         ~OgsSimulator() final;
 
         /// The simulations of the catalogue OGS has a process for
-        [[nodiscard]] absl::Span< const std::string_view >
+        [[nodiscard]] absl::Span< const SIMULATION >
             supported_simulations() const final;
 
         /*!

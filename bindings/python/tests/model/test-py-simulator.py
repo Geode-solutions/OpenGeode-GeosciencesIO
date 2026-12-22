@@ -35,6 +35,8 @@ import opengeode
 import opengeode_geosciences as geosciences
 import opengeode_geosciencesio as geosciences_io
 
+Simulation = geosciences.Simulation
+
 DATA = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../../tests/data"))
 
 # name: (model, simulator, command and results file of the docstring)
@@ -259,10 +261,10 @@ def test_signatures():
 def test_geos_workflow(directory):
     simulator = geosciences_io.BRepGeosSimulator()
     supported = simulator.supported_simulations()
-    check("single_phase_flow" in supported, f"GEOS supported simulations: {supported}")
-    check("multiphase_poromechanics" in supported, "GEOS runs multiphase_poromechanics")
+    check(Simulation.single_phase_flow in supported, f"GEOS supported simulations: {supported}")
+    check(Simulation.multiphase_poromechanics in supported, "GEOS runs multiphase_poromechanics")
     parameters = simulator.parameters(
-        simulation=geosciences.simulation_description("single_phase_flow")
+        simulation=geosciences.simulation_description(Simulation.single_phase_flow)
     )
     check(
         any(item.group == geosciences.ParameterGroup.simulator_parameters for item in parameters),
@@ -287,14 +289,14 @@ def test_geos_workflow(directory):
 def test_ogs_workflow(directory):
     simulator = geosciences_io.BRepOgsSimulator()
     supported = simulator.supported_simulations()
-    check("single_phase_flow" in supported, f"OGS supported simulations: {supported}")
+    check(Simulation.single_phase_flow in supported, f"OGS supported simulations: {supported}")
     check(
-        "multiphase_poromechanics" not in supported,
+        Simulation.multiphase_poromechanics not in supported,
         "OGS has no process for multiphase_poromechanics",
     )
     # Never raises, even for a simulation the simulator does not support
-    simulator.parameters(geosciences.simulation_description("multiphase_poromechanics"))
-    parameters = simulator.parameters(geosciences.simulation_description("single_phase_flow"))
+    simulator.parameters(geosciences.simulation_description(Simulation.multiphase_poromechanics))
+    parameters = simulator.parameters(geosciences.simulation_description(Simulation.single_phase_flow))
     check(
         "nonlinear/type" in [item.name for item in parameters],
         "OGS parameters end with its solver options",
