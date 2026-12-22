@@ -780,15 +780,16 @@ namespace
     void check_pair( std::string_view simulator,
         const geode::SimulationDescription& simulation )
     {
-        const auto pair = pair_name( simulator, simulation.name );
+        const auto pair =
+            pair_name( simulator, geode::simulation_name( simulation.type ) );
         const auto parameters = pair_parameters( simulator, simulation );
         auto model = load_picasso();
         add_properties( model, parameters );
         auto problem = minimal_problem( simulation, parameters, model );
         set_solver_options( problem, simulator, parameters );
         check( geode::simulation_of( problem ) == simulation.type,
-            absl::StrCat( pair, " minimal problem is not a ", simulation.name,
-                " problem" ) );
+            absl::StrCat( pair, " minimal problem is not a ",
+                geode::simulation_name( simulation.type ), " problem" ) );
         const auto report = simulator_of( simulator ).check( model, problem );
         if( supports( simulator, simulation.type ) )
         {
@@ -827,7 +828,8 @@ namespace
                 {
                     continue;
                 }
-                const auto pair = pair_name( simulator, simulation.name );
+                const auto pair = pair_name(
+                    simulator, geode::simulation_name( simulation.type ) );
                 const auto parameters =
                     simulator_parameters( simulator, simulation.type );
                 check_parameters(
@@ -844,7 +846,8 @@ namespace
         for( const auto& simulation : geode::simulations() )
         {
             check( supports( GEOS, simulation.type ),
-                absl::StrCat( "GEOS should support ", simulation.name ) );
+                absl::StrCat( "GEOS should support ",
+                    geode::simulation_name( simulation.type ) ) );
         }
         for( const auto simulation : { geode::SIMULATION::single_phase_flow,
                  geode::SIMULATION::thermal_single_phase_flow,
@@ -855,7 +858,7 @@ namespace
         {
             check( supports( OGS, simulation ),
                 absl::StrCat( "OGS should support ",
-                    geode::simulation_description( simulation ).name ) );
+                    geode::simulation_name( simulation ) ) );
         }
         for( const auto simulation :
             { geode::SIMULATION::thermal_multiphase_flow,
@@ -864,7 +867,7 @@ namespace
         {
             check( !supports( OGS, simulation ),
                 absl::StrCat( "OGS should not support ",
-                    geode::simulation_description( simulation ).name ) );
+                    geode::simulation_name( simulation ) ) );
         }
     }
 
@@ -1007,7 +1010,8 @@ void test_parameters_of_every_simulation()
             }
             catch( const geode::OpenGeodeException& exception )
             {
-                check( false, absl::StrCat( "parameters of ", simulation.name,
+                check( false, absl::StrCat( "parameters of ",
+                                  geode::simulation_name( simulation.type ),
                                   " should not throw: ", exception.what() ) );
             }
         }

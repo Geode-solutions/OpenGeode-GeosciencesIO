@@ -184,7 +184,8 @@ namespace
         for( const auto& simulation : geode::simulations() )
         {
             check_options( solver_parameters( "geos", simulation.type ),
-                absl::StrCat( "geos ", simulation.name ) );
+                absl::StrCat(
+                    "geos ", geode::simulation_name( simulation.type ) ) );
         }
         const auto single_phase =
             solver_parameters( "geos", geode::SIMULATION::single_phase_flow );
@@ -262,8 +263,7 @@ namespace
             simulator_of( "ogs" ).supported_simulations() )
         {
             check_options( solver_parameters( "ogs", simulation ),
-                absl::StrCat( "ogs ",
-                    geode::simulation_description( simulation ).name ) );
+                absl::StrCat( "ogs ", geode::simulation_name( simulation ) ) );
         }
 
         const auto liquid_flow =
