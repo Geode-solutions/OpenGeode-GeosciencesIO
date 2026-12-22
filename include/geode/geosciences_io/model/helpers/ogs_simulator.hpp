@@ -46,16 +46,18 @@ namespace geode
 namespace geode
 {
     /*!
-     * OpenGeoSys 6 (OGS) simulator: checks PhysicalProblems on models and
+     * OpenGeoSys 6 (OGS) simulator: checks PhysicalProblems on the model and
      * writes their OGS input files (project file, bulk mesh, boundary, well
-     * and heat source meshes). It does not run OGS.
-     * With write_inputs( model, problem, directory ), run OGS in the
-     * directory with
-     *     ogs -o . <prefix>.prj
-     * where <prefix> is the stem of the directory: its last path element
-     * without extension, once the path is lexically normalized ("." and ".."
+     * and heat source meshes); it does not run OGS. After write_inputs(
+     * model, problem, directory ), run OGS in the directory with
+     * @verbatim
+         ogs -o . <prefix>.prj
+       @endverbatim
+     * where \<prefix\> is the stem of the directory: its last path element
+     * without extension, once the path is lexically normalized ('.' and '..'
      * resolved) and its trailing separator removed. OGS writes the results
-     * in the same directory, in <prefix>.pvd.
+     * in the same directory, in \<prefix\>.pvd. supported_simulations,
+     * parameters and check give the OGS ones.
      */
     template < typename Model >
     class opengeode_geosciencesio_model_api OgsSimulator final
@@ -64,6 +66,7 @@ namespace geode
         OPENGEODE_DISABLE_COPY( OgsSimulator );
 
     public:
+        /// Build a simulator without well perforations nor heat source points
         OgsSimulator();
         OgsSimulator( OgsSimulator&& other ) noexcept;
         OgsSimulator& operator=( OgsSimulator&& other ) noexcept;
@@ -82,24 +85,31 @@ namespace geode
             const SimulationDescription& simulation ) const final;
 
         /*!
-         * Adds the perforations of the well with this name, used by the
-         * SourceTerms on this well. The points are kept by reference: they
-         * must outlive the simulator.
-         * Throws a data error if the name is empty, already added, or contains
-         * another character than letters, digits, '_' and '-' (it is part of
-         * an OGS file name).
+         * Add the perforations of the well with this name, used by the
+         * SourceTerms on this well: each point gives the vertex nearest to it
+         * of the cell containing it (points outside the model are ignored
+         * with a warning), and a source term rate on the well is split evenly
+         * over these vertices. The points are not copied: the simulator reads
+         * them in write_inputs, so the changes made to them until then are
+         * seen, and they must outlive the simulator.
+         * @exception OpenGeodeException if the name is empty, already added,
+         * or contains another character than letters, digits, '_' and '-',
+         * the name being part of an OGS file name (data error)
          */
         void add_well_perforations(
             const PointSet3D& well_perforations, std::string_view name );
 
         /*!
-         * Adds the points of the HeatSource with this name and no Block: each
+         * Add the points of the HeatSource with this name and no Block: each
          * point heats the vertex of its containing cell nearest to it, the
-         * power being shared equally among these vertices. The points are
-         * kept by reference: they must outlive the simulator.
-         * Throws a data error if the name is empty, already added, or contains
-         * another character than letters, digits, '_' and '-' (it is part of
-         * an OGS file name).
+         * power being shared equally among these vertices (points outside the
+         * model are ignored with a warning, and write_inputs throws if none
+         * is inside). The points are not copied: the simulator reads them in
+         * write_inputs, so the changes made to them until then are seen, and
+         * they must outlive the simulator.
+         * @exception OpenGeodeException if the name is empty, already added,
+         * or contains another character than letters, digits, '_' and '-',
+         * the name being part of an OGS file name (data error)
          */
         void add_heat_source_points(
             const PointSet3D& points, std::string_view name );
@@ -115,15 +125,18 @@ namespace geode
             const Model& model, const PhysicalProblem& problem ) const final;
 
         /*!
-         * Writes the OGS input files of the problem on the model in the
-         * directory (created if needed), prefixed by the directory name (see
+         * Write the OGS input files of the problem on the model in the
+         * directory (created if needed), prefixed by the directory stem (see
          * the class documentation), with the wells and heat source points
-         * added to the simulator.
-         * Throws a data error with the report of check( model, problem ) if
-         * the problem is not simulable: the directory is then not created.
-         * It may still throw a data error on geometry issues found while
-         * meshing (see check), before creating the directory.
-         * Warnings of the report are logged.
+         * added to the simulator. The warnings of the report of check( model,
+         * problem ) are logged.
+         * @exception OpenGeodeException if the problem cannot be simulated,
+         * with the report of check( model, problem ): the directory is then
+         * not created (data error)
+         * @exception OpenGeodeException on geometry issues found while
+         * meshing, which check does not see (e.g. a point heat source whose
+         * points are all outside the model): no directory is created either
+         * (data error)
          */
         void write_inputs( const Model& model,
             const PhysicalProblem& problem,
