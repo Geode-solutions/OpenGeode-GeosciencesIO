@@ -29,6 +29,7 @@
 
 #include <geode/io/model/detail/vtpc_output.hpp>
 
+#include <geode/geosciences/explicit/mixin/core/embedded_well.hpp>
 #include <geode/geosciences/explicit/mixin/core/fault.hpp>
 #include <geode/geosciences/explicit/mixin/core/fault_block.hpp>
 #include <geode/geosciences/explicit/mixin/core/horizon.hpp>
@@ -70,7 +71,7 @@ namespace geode::internal
     /*!
      * VTPC output of a geological model (StructuralModel, CrossSection):
      * the generic model assembly plus the Faults, Horizons,
-     * StratigraphicUnits and FaultBlocks groups
+     * StratigraphicUnits, FaultBlocks and EmbeddedWells groups
      */
     template < typename Model, index_t dimension >
     class VTPCGeosciencesOutputImpl
@@ -97,6 +98,10 @@ namespace geode::internal
             this->add_assembly_collections( assembly_root, "FaultBlocks",
                 model.fault_blocks(), [&model]( const auto& fault_block ) {
                     return model.fault_block_items( fault_block );
+                } );
+            this->add_assembly_collections( assembly_root, "EmbeddedWells",
+                model.embedded_wells(), [&model]( const auto& embedded_well ) {
+                    return model.embedded_well_items( embedded_well );
                 } );
         }
     };
