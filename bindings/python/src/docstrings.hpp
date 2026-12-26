@@ -149,7 +149,7 @@
 #define GEODE_DOC_internal__SolverOptionDefault__text "Text written verbatim; space-separated values for a list."
 #define GEODE_DOC_internal__SolverOptionDefault__value_type "Type of the value, or of each value of a list."
 #define GEODE_DOC_internal__SurveyStation "Orientation of a drillhole at a measured depth. The inclination is the angle from the vertical (0 = going straight down, 90 = horizontal), the azimuth is clockwise from the north (+Y), the east being +X. Both are in degrees."
-#define GEODE_DOC_internal__VTPCGeosciencesOutputImpl "VTPC output of a geological model (StructuralModel, CrossSection): the generic model assembly plus the Faults, Horizons, StratigraphicUnits and FaultBlocks groups"
+#define GEODE_DOC_internal__VTPCGeosciencesOutputImpl "VTPC output of a geological model (StructuralModel, CrossSection): the generic model assembly plus the Faults, Horizons, StratigraphicUnits, FaultBlocks and EmbeddedWells groups"
 #define GEODE_DOC_internal__VTPCStratigraphicOutputImpl "VTPC output of a model with Horizons and StratigraphicUnits: the generic model assembly, the derived classes add the Horizons and StratigraphicUnits groups with write_stratigraphic_groups"
 #define GEODE_DOC_internal__VTU_FIELD_DATA_STRINGS "How the strings of the FieldData (CRS names) are stored in a VTU file."
 #define GEODE_DOC_internal__VTU_FIELD_DATA_STRINGS__bytes "UInt8 arrays of the same bytes, for the simulators reading only numeric arrays. OpenGeode-IO reads both."
