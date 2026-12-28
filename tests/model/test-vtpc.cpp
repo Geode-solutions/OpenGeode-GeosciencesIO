@@ -55,10 +55,12 @@
 #include <geode/model/mixin/core/line.hpp>
 #include <geode/model/mixin/core/surface.hpp>
 
+#include <geode/geosciences/explicit/mixin/core/embedded_well.hpp>
 #include <geode/geosciences/explicit/mixin/core/fault.hpp>
 #include <geode/geosciences/explicit/mixin/core/horizon.hpp>
 #include <geode/geosciences/explicit/mixin/core/stratigraphic_unit.hpp>
 #include <geode/geosciences/explicit/representation/builder/cross_section_builder.hpp>
+#include <geode/geosciences/explicit/representation/builder/structural_model_builder.hpp>
 #include <geode/geosciences/explicit/representation/builder/well_builder.hpp>
 #include <geode/geosciences/explicit/representation/core/cross_section.hpp>
 #include <geode/geosciences/explicit/representation/core/structural_model.hpp>
@@ -202,12 +204,43 @@ namespace
             " should hold one node per collection with its items" );
     }
 
+    /// Adds two wells sharing their first Line: "main well" with two Lines and
+    /// "sidetrack" with three
+    void add_embedded_wells( geode::StructuralModel& model )
+    {
+        geode::StructuralModelBuilder builder{ model };
+        const auto& main_well =
+            model.embedded_well( builder.add_embedded_well() );
+        builder.set_embedded_well_name( main_well, "main well" );
+        const auto& sidetrack =
+            model.embedded_well( builder.add_embedded_well() );
+        builder.set_embedded_well_name( sidetrack, "sidetrack" );
+        geode::index_t line_id{ 0 };
+        for( const auto& line : model.lines() )
+        {
+            if( line_id < 2 )
+            {
+                builder.add_line_in_embedded_well( line, main_well );
+            }
+            if( line_id != 1 )
+            {
+                builder.add_line_in_embedded_well( line, sidetrack );
+            }
+            line_id++;
+            if( line_id == 4 )
+            {
+                break;
+            }
+        }
+    }
+
     void test_structural_model()
     {
         const auto filename =
             absl::StrCat( geode::DATA_PATH, "modelA2.og_strm" );
-        const auto model = geode::load_one(
+        auto model = geode::load_one(
             geode::load_structural_model( filename ), filename );
+        add_embedded_wells( model );
         geode::OpenGeodeGeosciencesIOModelException::test(
             model.nb_faults() == 2 && model.nb_horizons() == 3,
             "modelA2 should have 2 faults and 3 horizons" );
@@ -240,6 +273,19 @@ namespace
                 return range_size( model.fault_block_items( fault_block ) );
             },
             "modelA2/Block_" );
+        check_collections(
+            content, "EmbeddedWells", model.embedded_wells(), 2,
+            [&model]( const auto& embedded_well ) {
+                return range_size( model.embedded_well_items( embedded_well ) );
+            },
+            "modelA2/Line_" );
+        const auto embedded_wells =
+            content.assembly.child( "assembly" ).child( "EmbeddedWells" );
+        geode::OpenGeodeGeosciencesIOModelException::test(
+            nb_children( embedded_wells.child( "mainwell" ) ) == 2
+                && nb_children( embedded_wells.child( "sidetrack" ) ) == 3,
+            "EmbeddedWell nodes should be named after the wells and hold "
+            "their Lines, the shared one included" );
         const auto faults =
             content.assembly.child( "assembly" ).child( "Faults" );
         const auto horizons =
@@ -272,6 +318,9 @@ namespace
         const auto& unit_id = builder.add_stratigraphic_unit();
         builder.add_surface_in_stratigraphic_unit(
             surface, cross_section.stratigraphic_unit( unit_id ) );
+        const auto& embedded_well =
+            cross_section.embedded_well( builder.add_embedded_well() );
+        builder.add_line_in_embedded_well( line, embedded_well );
         return cross_section;
     }
 
@@ -294,6 +343,9 @@ namespace
             one_item, "cross_section/Line_" );
         check_collections( content, "FaultBlocks", cross_section.fault_blocks(),
             0, one_item, "cross_section/Surface_" );
+        check_collections( content, "EmbeddedWells",
+            cross_section.embedded_wells(), 1, one_item,
+            "cross_section/Line_" );
         const auto root = content.assembly.child( "assembly" );
         geode::OpenGeodeGeosciencesIOModelException::test(
             static_cast< bool >(
@@ -393,8 +445,9 @@ namespace
                 root.child( "Horizons" ).child( "myhorizon" ) ),
             "Horizon node should be named after the horizon" );
         geode::OpenGeodeGeosciencesIOModelException::test(
-            !root.child( "Faults" ) && !root.child( "FaultBlocks" ),
-            "A Well should not have Faults nor FaultBlocks" );
+            !root.child( "Faults" ) && !root.child( "FaultBlocks" )
+                && !root.child( "EmbeddedWells" ),
+            "A Well should not have Faults, FaultBlocks nor EmbeddedWells" );
         const auto components = root.child( "Components" );
         geode::OpenGeodeGeosciencesIOModelException::test(
             !components.child( "Surfaces" ) && !components.child( "Blocks" ),
