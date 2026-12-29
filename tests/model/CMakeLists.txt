@@ -44,6 +44,16 @@ add_geode_test(
         ${PROJECT_NAME}::model
 )
 add_geode_test(
+    SOURCE "test-smh3d.cpp"
+    DEPENDENCIES
+        OpenGeode::basic
+        OpenGeode::geometry
+        OpenGeode::mesh
+        OpenGeode::model
+        OpenGeode-Geosciences::explicit
+        ${PROJECT_NAME}::model
+)
+add_geode_test(
     SOURCE "test-shp.cpp"
     DEPENDENCIES
         OpenGeode::basic

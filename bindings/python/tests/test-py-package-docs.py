@@ -71,7 +71,10 @@ def check_extensions_of_documentation(documentation):
         opengeode.LightRegularGrid2D: (["tif", "tiff"], []),
         opengeode.LightRegularGrid3D: (["json", "omf"], []),
         opengeode.TetrahedralSolid3D: ([], ["fem"]),
-        opengeode_geosciences.StructuralModel: (["ml", "lso"], ["ml", "lso"]),
+        opengeode_geosciences.StructuralModel: (
+            ["ml", "lso", "smh3d"],
+            ["ml", "lso"],
+        ),
         opengeode.Section: (["shp", "shz"], []),
         opengeode_geosciences.Well: (
             ["wl", "dat", "dev", "txt", "csv", "json", "las"],
