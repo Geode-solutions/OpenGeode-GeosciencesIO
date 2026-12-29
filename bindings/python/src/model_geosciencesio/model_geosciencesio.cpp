@@ -115,12 +115,12 @@ PYBIND11_MODULE( opengeode_geosciencesio_py_model, module )
     module.doc() =
         "OpenGeode-GeosciencesIO model formats: registers in the OpenGeode "
         "factories the readers and writers of StructuralModel (Gocad ML and "
-        "LSO), the Shapefile reader of Section, the Gocad ML and FEM writers "
-        "of BRep, the Skua reader of HorizonsStack and the Well readers, and "
-        "binds apply_petrel_well_tops, the GEOS and OGS (OpenGeoSys) "
-        "simulators of BRep and StructuralModel (BRepGeosSimulator..., "
-        "deriving from the BRepSimulator and StructuralModelSimulator of "
-        "opengeode_geosciences)";
+        "LSO, FEFLOW smh3d read only), the Shapefile reader of Section, the "
+        "Gocad ML and FEM writers of BRep, the Skua reader of HorizonsStack "
+        "and the Well readers, and binds apply_petrel_well_tops, the "
+        "GEOS and OGS (OpenGeoSys) simulators of BRep and StructuralModel "
+        "(BRepGeosSimulator..., deriving from the BRepSimulator and "
+        "StructuralModelSimulator of opengeode_geosciences)";
     geode::import_binding_dependency( module, "opengeode" );
     geode::import_binding_dependency( module, "opengeode_io" );
     geode::import_binding_dependency( module, "opengeode_geosciences" );

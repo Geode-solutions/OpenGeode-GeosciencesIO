@@ -30,9 +30,9 @@ Formats (extensions) by type
   tiff) and LightRegularGrid3D (json, omf).
 - Meshes, written: PointSet3D (vs), EdgedCurve3D (pl), TriangulatedSurface3D
   (ts) and TetrahedralSolid3D (fem).
-- Models: StructuralModel reads and writes ml and lso; Section reads shp and
-  shz; BRep writes ml and fem; HorizonsStack2D and HorizonsStack3D read the
-  Skua xml.
+- Models: StructuralModel reads and writes ml and lso, and reads smh3d (FEFLOW
+  supermesh); Section reads shp and shz; BRep writes ml and fem;
+  HorizonsStack2D and HorizonsStack3D read the Skua xml.
 - Wells: Well (an OpenGeode-Geosciences type) reads wl, dat, dev, txt (point
   trajectories or Petrel well heads), csv (drillholes), json (drillholes) and
   las, and writes vtpc; geosciences.load_well returns the list of the Wells of
