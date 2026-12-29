@@ -19,10 +19,11 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-"""The models of OpenGeode-GeosciencesIO (Gocad ML and LSO, Shapefile, Skua
-horizons stack, FEM) are read and written through the generic functions of
-the opengeode package once opengeode_geosciencesio is imported, for the types
-registered by OpenGeode-Geosciences, and the errors are the OpenGeode ones."""
+"""The models of OpenGeode-GeosciencesIO (Gocad ML and LSO, FEFLOW smh3d,
+Shapefile, Skua horizons stack, FEM) are read and written through the generic
+functions of the opengeode package once opengeode_geosciencesio is imported,
+for the types registered by OpenGeode-Geosciences, and the errors are the
+OpenGeode ones."""
 
 import os
 import tempfile
@@ -73,6 +74,14 @@ def test_extensions():
             extension in opengeode.output_extensions(structural),
             f"StructuralModel should write {extension}",
         )
+    check(
+        "smh3d" in opengeode.input_extensions(structural),
+        "StructuralModel should read smh3d",
+    )
+    check(
+        "smh3d" not in opengeode.output_extensions(structural),
+        "StructuralModel writes no smh3d",
+    )
     check(
         "ml" not in opengeode.input_extensions(geosciences.CrossSection),
         "CrossSection reads no ml",
@@ -233,6 +242,15 @@ def test_errors(directory):
     check(
         opengeode.is_loadable(geosciences.StructuralModel, garbage).value() == 0,
         "garbage.lso is not loadable",
+    )
+    not_a_supermesh = os.path.join(directory, "garbage.smh3d")
+    with open(not_a_supermesh, "w") as file:
+        file.write("not a supermesh\n")
+    expect_data_error(opengeode.load, geosciences.StructuralModel, not_a_supermesh)
+    check(
+        opengeode.is_loadable(geosciences.StructuralModel, not_a_supermesh).value()
+        == 0,
+        "garbage.smh3d is not loadable",
     )
     expect_data_error(
         opengeode.load,

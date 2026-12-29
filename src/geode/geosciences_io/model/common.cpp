@@ -52,6 +52,7 @@
 #include <geode/geosciences_io/model/internal/ml_output_brep.hpp>
 #include <geode/geosciences_io/model/internal/ml_output_structural_model.hpp>
 #include <geode/geosciences_io/model/internal/shp_input.hpp>
+#include <geode/geosciences_io/model/internal/smh3d_input.hpp>
 #include <geode/geosciences_io/model/internal/vtpc_cross_section_output.hpp>
 #include <geode/geosciences_io/model/internal/vtpc_structural_model_output.hpp>
 #include <geode/geosciences_io/model/internal/vtpc_well_output.hpp>
@@ -67,6 +68,9 @@ namespace
         geode::StructuralModelInputFactory::register_creator<
             geode::internal::LSOInput >(
             geode::internal::LSOInput::extension().data() );
+        geode::StructuralModelInputFactory::register_creator<
+            geode::internal::SMH3DInput >(
+            geode::internal::SMH3DInput::extension().data() );
     }
 
     void register_structural_model_output()
